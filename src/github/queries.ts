@@ -1,0 +1,190 @@
+// Every GraphQL document the app sends to GitHub lives here as a plain string,
+// so `npm run check:graphql` can validate each one against GitHub's published schema.
+
+const PERSON = `id login name avatarUrl`;
+
+const ISSUE = /* GraphQL */ `
+fragment IssueFields on Issue {
+  id number title url body state
+  repository { id nameWithOwner }
+  assignees(first: 10) { nodes { ${PERSON} } }
+  labels(first: 15) { nodes { name color } }
+  comments { totalCount }
+  blockedBy(first: 50) {
+    nodes { id number title url state repository { nameWithOwner } }
+  }
+  closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {
+    nodes {
+      id number title url state isDraft
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
+  }
+  linkedBranches(first: 5) { nodes { ref { name } } }
+}`;
+
+const PROJECT_REF = `id number title url closed owner { __typename ... on Organization { login } ... on User { login } }`;
+
+export const VIEWER = /* GraphQL */ `
+query Viewer { viewer { ${PERSON} } }`;
+
+export const PROJECTS = /* GraphQL */ `
+query Projects {
+  viewer {
+    projectsV2(first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${PROJECT_REF} } }
+    organizations(first: 30) {
+      nodes {
+        login
+        projectsV2(first: 30, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${PROJECT_REF} } }
+      }
+    }
+  }
+}`;
+
+export const PROJECT = /* GraphQL */ `
+query Project($id: ID!, $cursor: String) {
+  node(id: $id) {
+    ... on ProjectV2 {
+      ${PROJECT_REF}
+      fields(first: 50) {
+        nodes {
+          __typename
+          ... on ProjectV2Field { id name dataType }
+          ... on ProjectV2SingleSelectField { id name dataType options { id name color } }
+        }
+      }
+      repositories(first: 20) { nodes { id nameWithOwner url } }
+      items(first: 50, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isArchived
+          fieldValues(first: 30) {
+            nodes {
+              __typename
+              ... on ProjectV2ItemFieldSingleSelectValue {
+                optionId name field { ... on ProjectV2SingleSelectField { id } }
+              }
+              ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2Field { id } } }
+              ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2Field { id } } }
+            }
+          }
+          content {
+            __typename
+            ... on Issue { ...IssueFields }
+          }
+        }
+      }
+    }
+  }
+}
+${ISSUE}`;
+
+export const REPO = /* GraphQL */ `
+query Repo($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    id nameWithOwner url viewerPermission
+    defaultBranchRef {
+      name
+      target {
+        oid
+        ... on Commit {
+          history(first: 8) {
+            nodes {
+              oid messageHeadline committedDate url
+              author { name user { login } }
+              statusCheckRollup { state }
+            }
+          }
+        }
+      }
+    }
+    pullRequests(first: 20, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        id number title url state isDraft updatedAt
+        author { login }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        closingIssuesReferences(first: 5) { nodes { id } }
+      }
+    }
+    assignableUsers(first: 50) { nodes { ${PERSON} } }
+  }
+}`;
+
+export const COMMENTS = /* GraphQL */ `
+query Comments($id: ID!) {
+  node(id: $id) {
+    ... on Issue {
+      comments(last: 30) {
+        nodes { id body createdAt url author { login avatarUrl } }
+      }
+    }
+  }
+}`;
+
+export const SET_FIELD = /* GraphQL */ `
+mutation SetField($project: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
+  updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: $value }) {
+    projectV2Item { id }
+  }
+}`;
+
+export const CLEAR_FIELD = /* GraphQL */ `
+mutation ClearField($project: ID!, $item: ID!, $field: ID!) {
+  clearProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field }) {
+    projectV2Item { id }
+  }
+}`;
+
+export const ADD_BLOCKED_BY = /* GraphQL */ `
+mutation AddBlockedBy($issue: ID!, $blocker: ID!) {
+  addBlockedBy(input: { issueId: $issue, blockingIssueId: $blocker }) { issue { id } }
+}`;
+
+export const REMOVE_BLOCKED_BY = /* GraphQL */ `
+mutation RemoveBlockedBy($issue: ID!, $blocker: ID!) {
+  removeBlockedBy(input: { issueId: $issue, blockingIssueId: $blocker }) { issue { id } }
+}`;
+
+export const CLOSE_ISSUE = /* GraphQL */ `
+mutation CloseIssue($id: ID!) {
+  closeIssue(input: { issueId: $id, stateReason: COMPLETED }) { issue { id state } }
+}`;
+
+export const REOPEN_ISSUE = /* GraphQL */ `
+mutation ReopenIssue($id: ID!) {
+  reopenIssue(input: { issueId: $id }) { issue { id state } }
+}`;
+
+export const ASSIGN = /* GraphQL */ `
+mutation Assign($id: ID!, $people: [ID!]!) {
+  addAssigneesToAssignable(input: { assignableId: $id, assigneeIds: $people }) { clientMutationId }
+}`;
+
+export const UNASSIGN = /* GraphQL */ `
+mutation Unassign($id: ID!, $people: [ID!]!) {
+  removeAssigneesFromAssignable(input: { assignableId: $id, assigneeIds: $people }) { clientMutationId }
+}`;
+
+export const ADD_COMMENT = /* GraphQL */ `
+mutation AddComment($id: ID!, $body: String!) {
+  addComment(input: { subjectId: $id, body: $body }) {
+    commentEdge { node { id body createdAt url author { login avatarUrl } } }
+  }
+}`;
+
+export const CREATE_BRANCH = /* GraphQL */ `
+mutation CreateBranch($issue: ID!, $repo: ID!, $oid: GitObjectID!, $name: String!) {
+  createLinkedBranch(input: { issueId: $issue, repositoryId: $repo, oid: $oid, name: $name }) {
+    linkedBranch { ref { name } }
+  }
+}`;
+
+export const CREATE_ISSUE = /* GraphQL */ `
+mutation CreateIssue($repo: ID!, $title: String!, $body: String) {
+  createIssue(input: { repositoryId: $repo, title: $title, body: $body }) { issue { ...IssueFields } }
+}
+${ISSUE}`;
+
+export const ADD_TO_PROJECT = /* GraphQL */ `
+mutation AddToProject($project: ID!, $content: ID!) {
+  addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+}`;

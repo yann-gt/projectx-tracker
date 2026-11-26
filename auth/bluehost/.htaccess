@@ -1,0 +1,4 @@
+# Keep the secret file from ever being served, even if PHP is misconfigured.
+<Files "gh-oauth-config.php">
+  Require all denied
+</Files>

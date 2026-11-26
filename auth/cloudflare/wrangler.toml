@@ -1,0 +1,14 @@
+# Cloudflare Worker that finishes the tracker's GitHub sign-in (see worker.js).
+# Deploy from this folder:  npx wrangler deploy
+# Nothing in this file is secret. The two secrets are set separately and never stored here:
+#   npx wrangler secret put GITHUB_CLIENT_SECRET
+#   npx wrangler secret put ALLOWED_LOGINS      (comma-separated GitHub usernames allowed to sign in)
+name = "projectx-auth"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+GITHUB_CLIENT_ID = "Ov23liPfZoCBpckjUrew"
+ALLOWED_ORIGINS = "https://yann-gt.github.io,http://localhost:5173"

@@ -1,0 +1,201 @@
+# Project-X Haiti tracker
+
+A web page that shows a GitHub Project as a map of tasks in working order: what has to
+finish before what, which tasks are free to start, and which ones hold up the most
+work. From the same page you change status, owners, dates and links, comment, create
+tasks and branches, and see pull requests and checks. Everything is stored in GitHub;
+the page has no database of its own.
+
+The interface is in French and English (switch at the top right).
+
+## Try it now
+
+```bash
+npm install
+npm run dev
+```
+
+Open the address it prints and choose **Open the Umbrella plan as a demo**. The demo
+reads `public/demo/umbrella.plan.json` and saves nothing.
+
+### On your real board, from your own computer
+
+```bash
+npm run dev:me
+```
+
+This signs the page in as whoever the GitHub CLI (`gh`) is signed in as on this computer,
+with nothing to paste, and shows your real boards. Changes you make are saved to GitHub.
+The sign-in is handed from `gh` to the page on `localhost` only: it is not printed, not
+stored in the browser, and not part of the published site. Use it on a computer you
+trust, and stop the server (Ctrl+C) when you are done.
+
+`npm run live-check` reads the board the way the page does and prints what it finds:
+tasks, links, fields, counts by status and phase.
+
+## How it maps to GitHub
+
+| In the tracker | In GitHub |
+| --- | --- |
+| Project (picker at the top) | A GitHub Project board owned by you or one of your organizations |
+| Task | An issue on that board |
+| "Waits on" / "Holds up" | The issue's **Blocked by** / **Blocking** relationships |
+| Status, Phase, Start, Due, Deliverable | Project fields (single select, dates, text) |
+| Milestone | An issue labelled `jalon` or `milestone`, or whose title starts with either word |
+| Mark as done | Closes the issue and sets Status to the "done" option |
+| Code tab | Open pull requests, checks and latest commits of the repositories linked to the board |
+
+Field names are matched loosely, in either language: `Status`/`Statut`, anything
+containing `Phase`, `Start`/`Début`, `Due`/`Target`/`Fin`/`Échéance`,
+`Livrable`/`Deliverable`. A board without those fields still works; the matching
+controls are simply absent.
+
+The map is one line from the first step on the left to delivery on the right. Phases
+are blocks along that line, and a task always sits to the right of what it waits on.
+The wheel moves along the line (Shift + wheel moves up and down, Ctrl + wheel zooms).
+
+The page opens in a dark theme; the button at the top right switches to a light one and
+remembers the choice.
+
+## Set it up for real
+
+### 1. A home on GitHub
+
+Create a free organization (or use your account), and inside it:
+
+- a repository for this tracker's code, for example `tracker`;
+- one repository per initiative to hold its issues, for example `umbrella`.
+
+Invite your collaborators to the organization.
+
+### 2. Load the Umbrella plan
+
+`plan/umbrella.plan.json` holds the 42 steps of the plan with owners, dates, working
+notes and 53 dependency links. Before importing:
+
+- copy `plan/team.sample.json` to `plan/team.local.json` and put each person's GitHub
+  login in it (`"YT": "their-login"`). That file is ignored by git, so the logins never
+  reach a public repository;
+- review `"links"`: each one says whether it comes from the phase documents
+  (`"basis": "doc"`) or was inferred from the order of work (`"basis": "inferred"`).
+  Remove or add entries in each task's `"blockedBy"` as the team sees fit. Links can
+  also be changed later on the map.
+
+```bash
+gh auth login                      # once
+gh auth refresh -s project         # once: lets the CLI token manage Projects
+node scripts/import-plan.mjs --owner YOUR-ORG --repo umbrella --dry-run
+node scripts/import-plan.mjs --owner YOUR-ORG --repo umbrella --create-repo
+```
+
+When someone joins later, add their username to `plan/team.local.json` and run the same
+command with `--assign`: they become owners of their steps on the existing issues. They
+must have access to the repository first.
+
+The script creates the board, its fields, one issue per step and every link. It saves
+its progress in `plan/umbrella.import.json`; if it stops, run the same command again
+and it continues.
+
+### 3. Sign in with GitHub
+
+Signing in needs a GitHub OAuth app and a small exchange endpoint that keeps the app's
+secret off the page.
+
+1. Organization **Settings → Developer settings → OAuth apps → New OAuth app**.
+   - Homepage URL: `https://YOUR-ORG.github.io/tracker/`
+   - Authorization callback URL: the same address. Add `http://localhost:5173/` as a
+     second callback for local work.
+2. Copy the **Client ID** and generate a **Client secret**.
+3. Host the exchange endpoint, one of:
+   - **Cloudflare Worker:** deploy `auth/cloudflare/worker.js` and set
+     `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ALLOWED_ORIGINS` and `ALLOWED_LOGINS`.
+   - **Bluehost (PHP):** upload `auth/bluehost/token.php`, `.htaccess` and a filled-in
+     copy of `gh-oauth-config.sample.php` named `gh-oauth-config.php` to a folder of
+     your site, for example `public_html/gh-auth/`.
+
+   In both, the allowed origins are the scheme and host only: `https://YOUR-ORG.github.io`.
+
+   **Who can sign in.** `ALLOWED_LOGINS` (`allowed_logins` in the PHP file) is the list of
+   GitHub usernames, or numeric account IDs, allowed to use the tracker. The exchange
+   checks who signed in and refuses everyone else; with no list it refuses everyone. The
+   list lives only in the exchange's settings. It is not in this repository or in the
+   published page, so the names on it are not public.
+4. Edit `public/config.json`:
+
+   ```json
+   {
+     "githubClientId": "Ov23li…",
+     "authProxyUrl": "https://your-site.example/gh-auth/token.php"
+   }
+   ```
+
+5. If the organization restricts OAuth apps (the default for new organizations), an
+   owner approves the app once: **Settings → Third-party access → OAuth app policy**.
+
+The page asks for the scopes `repo`, `project` and `read:org`. Change `"scopes"` in
+`config.json` to `public_repo project read:org` if every repository is public.
+
+Pasting a personal access token is offered only when the tracker runs on your own
+computer with `npm run dev`. The published page accepts sign-in through the button only.
+Someone who copies the code and runs their own copy can of course use it on their own
+projects; nothing of yours is involved.
+
+### 4. Publish on GitHub Pages
+
+The published code and page are public, so they are made from a copy that leaves out
+everything belonging to the team's own project: the plan, the demo built from it, the
+who-is-who file and anything local.
+
+```bash
+scripts/make-public-copy.sh            # writes ../github/projectx-tracker
+```
+
+The script also puts the workflow from `ci/deploy.yml` into `.github/workflows/` of the
+copy, and stops if a private file got through. Commit and push inside the copy, then
+**Settings → Pages → Source: GitHub Actions**. The workflow tests, builds and publishes
+on every push to `main`. Run the script again after any change to the tracker.
+
+The board itself stays private either way: people only see it after signing in, and only
+if their account is on the sign-in list. Without `public/demo/` the demo button is hidden.
+
+## Using it
+
+- **Map:** click a task to see everything that has to happen first (amber) and
+  everything it holds up (blue). Drag from the right edge of a task to another task to
+  say "this must finish first". Click a link, then **Remove link** (or press Delete).
+- **Plan tab:** progress per phase (click a phase or a person to dim everything else),
+  tasks that can start now, the tasks holding up the most work, and the longest
+  remaining chain to the end of the project.
+- **Task panel:** status, owners, dates, links, linked pull requests and their checks,
+  a button to create a branch for the task, the working notes and comments.
+- **Code tab:** open pull requests with checks and the task each one closes, and the
+  latest commits.
+
+A task counts as **Waiting** while any task it waits on is still open, whatever its
+Status says. A task marked "Bloqué" with no open blocker linked shows as **Flagged as
+blocked**, as a prompt to link the cause.
+
+## Another project
+
+Either create a board in GitHub Projects and add issues by hand (the tracker picks up
+any board you can see), or write a second plan file in the same shape as
+`plan/umbrella.plan.json` and import it with `--plan plan/other.plan.json`.
+
+`scripts/build-umbrella-plan.py` is how the Umbrella plan file was produced from the
+workbook and the five phase documents; the dependency table is at the bottom of it.
+
+## Checks
+
+```bash
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present)
+npm run check:graphql  # every query and mutation against GitHub's published schema
+npm run build          # type check and production build
+```
+
+## Not built yet
+
+- Merging or reviewing pull requests from the page (it links out to GitHub).
+- Sub-issues and draft items: drafts on a board are counted but not mapped.
+- Live updates: use **Refresh** to pick up changes made by someone else.
+- Dates do not drive the layout, and a task scheduled before its blocker's due date is
+  not flagged.

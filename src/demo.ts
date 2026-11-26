@@ -1,0 +1,171 @@
+import type {
+  Comment,
+  DataSource,
+  NewTask,
+  Person,
+  ProjectData,
+  ProjectRef,
+  RepoActivity,
+  RepoRef,
+  Task,
+} from './types.ts';
+
+interface PlanTask {
+  id: string;
+  phase: string;
+  title: string;
+  owner: string | null;
+  start: string | null;
+  due: string | null;
+  status: string;
+  deliverable: string | null;
+  milestone: boolean;
+  blockedBy: string[];
+  body: string;
+}
+interface Plan {
+  title: string;
+  team: Record<string, string>;
+  phases: string[];
+  statuses: string[];
+  tasks: PlanTask[];
+}
+
+const REPO: RepoRef = { id: 'demo-repo', nameWithOwner: 'demo/umbrella', url: '' };
+const ME: Person = { id: 'demo-me', login: 'demo', name: 'Demo' };
+
+/** The Umbrella plan, read from the bundled JSON. Changes live in memory only. */
+export class DemoSource implements DataSource {
+  kind = 'demo' as const;
+  private plan: Plan | null = null;
+  private next = 1000;
+
+  private async load(): Promise<Plan> {
+    if (!this.plan) {
+      const res = await fetch('./demo/umbrella.plan.json');
+      if (!res.ok) throw new Error('The demo plan file is missing from this build.');
+      this.plan = (await res.json()) as Plan;
+    }
+    return this.plan;
+  }
+
+  async viewer() {
+    return ME;
+  }
+
+  async listProjects(): Promise<ProjectRef[]> {
+    const plan = await this.load();
+    return [{ id: 'demo', number: 1, title: plan.title, url: '', owner: 'demo' }];
+  }
+
+  async loadProject(ref: ProjectRef): Promise<ProjectData> {
+    const plan = await this.load();
+    const people = new Map<string, Person>(
+      Object.keys(plan.team).map((k) => [k, { id: k, login: k, name: k }]),
+    );
+    const status = plan.statuses.map((name) => ({ id: `s:${name}`, name }));
+    const phase = plan.phases.map((name) => ({ id: `p:${name}`, name }));
+    const tasks: Task[] = plan.tasks.map((t, i) => ({
+      id: t.id,
+      itemId: `item:${t.id}`,
+      number: i + 1,
+      title: t.title,
+      url: '',
+      body: t.body,
+      open: t.status !== 'Terminé',
+      repo: REPO.nameWithOwner,
+      repoId: REPO.id,
+      assignees: t.owner === 'Équipe' ? [...people.values()] : t.owner && people.has(t.owner) ? [people.get(t.owner)!] : [],
+      labels: t.milestone ? [{ name: 'jalon', color: '1b2559' }] : [],
+      statusOptionId: `s:${t.status}`,
+      statusName: t.status,
+      phaseOptionId: `p:${t.phase}`,
+      phase: t.phase,
+      start: t.start,
+      due: t.due,
+      deliverable: t.deliverable,
+      milestone: t.milestone,
+      blockedBy: [...t.blockedBy],
+      externalBlockedBy: [],
+      prs: [],
+      branches: [],
+      commentCount: 0,
+    }));
+    return {
+      ...ref,
+      fields: {
+        status: { id: 'f:status', options: status },
+        phase: { id: 'f:phase', options: phase },
+        start: { id: 'f:start' },
+        due: { id: 'f:due' },
+        deliverable: { id: 'f:deliverable' },
+      },
+      repos: [REPO],
+      tasks,
+      drafts: 0,
+    };
+  }
+
+  async loadRepo(repo: RepoRef): Promise<RepoActivity> {
+    const plan = await this.load();
+    return {
+      repo,
+      defaultBranch: null,
+      headOid: null,
+      canPush: false,
+      commits: [],
+      pulls: [],
+      people: Object.keys(plan.team).map((k) => ({ id: k, login: k, name: k })),
+    };
+  }
+
+  async loadComments(): Promise<Comment[]> {
+    return [];
+  }
+  async setStatus() {}
+  async setDate() {}
+  async setOpen() {}
+  async addDependency() {}
+  async removeDependency() {}
+  async assign() {}
+
+  async addComment(_task: Task, body: string): Promise<Comment> {
+    return { id: `c${this.next++}`, body, createdAt: new Date().toISOString(), url: '', author: ME };
+  }
+
+  async createBranch(): Promise<string> {
+    throw new Error('Branches need a real repository. Sign in with GitHub to create one.');
+  }
+
+  async createTask(project: ProjectData, input: NewTask): Promise<Task> {
+    const n = this.next++;
+    const phase = project.fields.phase?.options.find((o) => o.id === input.phaseOptionId) ?? null;
+    const todo = project.fields.status?.options[0] ?? null;
+    return {
+      id: `new-${n}`,
+      itemId: `item:new-${n}`,
+      number: project.tasks.reduce((m, t) => Math.max(m, t.number), 0) + 1,
+      title: input.title,
+      url: '',
+      body: input.body,
+      open: true,
+      repo: REPO.nameWithOwner,
+      repoId: REPO.id,
+      assignees: [],
+      labels: [],
+      statusOptionId: todo?.id ?? null,
+      statusName: todo?.name ?? null,
+      phaseOptionId: phase?.id ?? null,
+      phase: phase?.name ?? null,
+      start: null,
+      due: null,
+      deliverable: null,
+      milestone: false,
+      blockedBy: [...input.blockedBy],
+      externalBlockedBy: [],
+      prs: [],
+      branches: [],
+      commentCount: 0,
+    };
+  }
+}

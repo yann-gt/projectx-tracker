@@ -1,0 +1,8 @@
+{
+  "appName": "Project-X Haiti",
+  "githubClientId": "Ov23liPfZoCBpckjUrew",
+  "authProxyUrl": "https://projectx-auth.projectx-haiti.workers.dev",
+  "scopes": "repo project read:org",
+  "apiUrl": "https://api.github.com/graphql",
+  "defaultProject": { "owner": "", "number": 0 }
+}

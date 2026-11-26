@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+// Reads a GitHub Project the same way the tracker page does and says what it found.
+// Use it after an import to confirm the board is complete before opening the page.
+//
+//   node scripts/live-check.mjs [--title "Projet Umbrella"] [--expect-tasks 42] [--expect-links 53]
+//
+// Token: GH_TOKEN or GITHUB_TOKEN, otherwise the GitHub CLI's sign-in. It is never printed.
+import { execFileSync } from 'node:child_process';
+import * as Q from '../src/github/queries.ts';
+
+const args = Object.fromEntries(
+  process.argv.slice(2).reduce((acc, a, i, all) => {
+    if (a.startsWith('--')) acc.push([a.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : true]);
+    return acc;
+  }, []),
+);
+const API = process.env.GITHUB_GRAPHQL_URL || 'https://api.github.com/graphql';
+let TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+if (!TOKEN) {
+  try {
+    TOKEN = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim();
+  } catch {
+    console.error('No GitHub sign-in found. Run: gh auth login');
+    process.exit(2);
+  }
+}
+async function gql(query, variables = {}) {
+  const res = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}`, 'User-Agent': 'project-x-haiti-live-check' },
+    body: JSON.stringify({ query, variables }),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json) throw new Error(json?.message || `GitHub answered HTTP ${res.status}`);
+  if (json.errors?.length && !json.data) throw new Error(json.errors.map((e) => e.message).join(' — '));
+  if (json.errors?.length) console.log(`  (GitHub returned partial data: ${json.errors[0].message})`);
+  return json.data;
+}
+const nodes = (c) => (c?.nodes ?? []).filter(Boolean);
+
+const { viewer } = await gql(Q.VIEWER);
+console.log(`Signed in as ${viewer.login}`);
+
+const listed = (await gql(Q.PROJECTS)).viewer;
+const projects = [...nodes(listed.projectsV2), ...nodes(listed.organizations).flatMap((o) => nodes(o.projectsV2))]
+  .filter((p, i, all) => !p.closed && all.findIndex((x) => x.id === p.id) === i);
+console.log(`Boards this account can open: ${projects.map((p) => `${p.owner?.login} / ${p.title}`).join('; ') || '(none)'}`);
+const wanted = args.title ?? 'Projet Umbrella';
+const ref = projects.find((p) => p.title === wanted);
+if (!ref) {
+  console.error(`No board titled "${wanted}".`);
+  process.exit(1);
+}
+
+let cursor = null;
+let head = null;
+const issues = [];
+let drafts = 0;
+do {
+  const p = (await gql(Q.PROJECT, { id: ref.id, cursor })).node;
+  head ??= p;
+  for (const item of nodes(p.items)) {
+    if (item.isArchived) continue;
+    if (item.content?.__typename === 'Issue') issues.push({ ...item.content, values: nodes(item.fieldValues) });
+    else drafts++;
+  }
+  cursor = p.items.pageInfo.hasNextPage ? p.items.pageInfo.endCursor : null;
+} while (cursor);
+
+const fields = nodes(head.fields);
+const find = (type, re) => fields.find((f) => f.dataType === type && re.test(String(f.name ?? '')));
+const detected = {
+  Status: find('SINGLE_SELECT', /^(status|statut|état)$/i),
+  Phase: find('SINGLE_SELECT', /phase|étape|stage/i),
+  Start: find('DATE', /start|début|debut/i),
+  Due: find('DATE', /due|target|end|fin|échéance|echeance/i),
+  Deliverable: find('TEXT', /livrable|deliverable|output/i),
+};
+const ids = new Set(issues.map((i) => i.id));
+const links = issues.reduce((n, i) => n + nodes(i.blockedBy).filter((b) => ids.has(b.id)).length, 0);
+const count = (fieldId, key) => {
+  const out = {};
+  for (const i of issues) {
+    const v = i.values.find((x) => x.field?.id === fieldId);
+    const k = v?.[key] ?? '(not set)';
+    out[k] = (out[k] ?? 0) + 1;
+  }
+  return out;
+};
+
+console.log(`\nBoard: ${head.title}  ${head.url}`);
+console.log(`Repositories linked: ${nodes(head.repositories).map((r) => r.nameWithOwner).join(', ') || '(none)'}`);
+console.log(`Tasks (issues on the board): ${issues.length}${drafts ? `, plus ${drafts} draft(s) the map does not show` : ''}`);
+console.log(`Open: ${issues.filter((i) => i.state !== 'CLOSED').length}, closed: ${issues.filter((i) => i.state === 'CLOSED').length}`);
+console.log(`Dependency links between tasks on the board: ${links}`);
+console.log(`Tasks with at least one owner: ${issues.filter((i) => nodes(i.assignees).length).length}`);
+console.log(`Milestones (label "jalon"): ${issues.filter((i) => nodes(i.labels).some((l) => /^(jalon|milestone)$/i.test(l.name))).length}`);
+for (const [name, f] of Object.entries(detected)) {
+  console.log(`Field ${name}: ${f ? `"${f.name}"${f.options ? ` [${f.options.map((o) => o.name).join(', ')}]` : ''}` : 'NOT FOUND'}`);
+}
+if (detected.Status) console.log(`By status: ${JSON.stringify(count(detected.Status.id, 'name'))}`);
+if (detected.Phase) console.log(`By phase: ${JSON.stringify(count(detected.Phase.id, 'name'))}`);
+if (detected.Due) console.log(`Tasks with a due date: ${issues.filter((i) => i.values.some((v) => v.field?.id === detected.Due.id && v.date)).length}`);
+
+let bad = 0;
+const expect = (label, got, want) => {
+  if (want === undefined) return;
+  const ok = Number(got) === Number(want);
+  if (!ok) bad++;
+  console.log(`${ok ? 'OK ' : 'MISMATCH'}  ${label}: ${got} (expected ${want})`);
+};
+console.log('');
+expect('tasks', issues.length, args['expect-tasks']);
+expect('dependency links', links, args['expect-links']);
+if (Object.values(detected).some((f) => !f)) {
+  bad++;
+  console.log('MISMATCH  a field the tracker uses was not found on the board');
+}
+process.exit(bad ? 1 : 0);
