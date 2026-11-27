@@ -109,14 +109,27 @@ query Repo($owner: String!, $name: String!) {
   }
 }`;
 
+const COMMENT = `id body createdAt url viewerDidAuthor author { login avatarUrl ... on User { name } }`;
+
+// The conversation on a task: its latest messages, or the page before $before.
 export const COMMENTS = /* GraphQL */ `
-query Comments($id: ID!) {
+query Comments($id: ID!, $before: String) {
   node(id: $id) {
     ... on Issue {
-      comments(last: 30) {
-        nodes { id body createdAt url author { login avatarUrl } }
+      comments(last: 30, before: $before) {
+        totalCount
+        pageInfo { hasPreviousPage startCursor }
+        nodes { ${COMMENT} }
       }
     }
+  }
+}`;
+
+// Who can be @mentioned on a repository (GitHub's own list, the one its comment box uses).
+export const MENTIONABLE = /* GraphQL */ `
+query Mentionable($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    mentionableUsers(first: 100) { nodes { ${PERSON} } }
   }
 }`;
 
@@ -167,7 +180,7 @@ mutation Unassign($id: ID!, $people: [ID!]!) {
 export const ADD_COMMENT = /* GraphQL */ `
 mutation AddComment($id: ID!, $body: String!) {
   addComment(input: { subjectId: $id, body: $body }) {
-    commentEdge { node { id body createdAt url author { login avatarUrl } } }
+    commentEdge { node { ${COMMENT} } }
   }
 }`;
 

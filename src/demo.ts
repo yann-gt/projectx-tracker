@@ -1,5 +1,6 @@
 import type {
   Comment,
+  CommentPage,
   DataSource,
   NewTask,
   Person,
@@ -39,6 +40,7 @@ export class DemoSource implements DataSource {
   kind = 'demo' as const;
   private plan: Plan | null = null;
   private next = 1000;
+  private talk = new Map<string, Comment[]>();
 
   private async load(): Promise<Plan> {
     if (!this.plan) {
@@ -119,8 +121,14 @@ export class DemoSource implements DataSource {
     };
   }
 
-  async loadComments(): Promise<Comment[]> {
-    return [];
+  async loadComments(task: Task): Promise<CommentPage> {
+    const comments = [...(this.talk.get(task.id) ?? [])];
+    return { comments, total: comments.length, earlier: null };
+  }
+
+  async loadMentionable(): Promise<Person[]> {
+    const plan = await this.load();
+    return Object.keys(plan.team).map((k) => ({ id: k, login: k, name: k }));
   }
   async setStatus() {}
   async setDate() {}
@@ -129,8 +137,10 @@ export class DemoSource implements DataSource {
   async removeDependency() {}
   async assign() {}
 
-  async addComment(_task: Task, body: string): Promise<Comment> {
-    return { id: `c${this.next++}`, body, createdAt: new Date().toISOString(), url: '', author: ME };
+  async addComment(task: Task, body: string): Promise<Comment> {
+    const c: Comment = { id: `c${this.next++}`, body, createdAt: new Date().toISOString(), url: '', author: ME, mine: true };
+    this.talk.set(task.id, [...(this.talk.get(task.id) ?? []), c]);
+    return c;
   }
 
   async createBranch(): Promise<string> {

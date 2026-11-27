@@ -102,6 +102,23 @@ if (detected.Status) console.log(`By status: ${JSON.stringify(count(detected.Sta
 if (detected.Phase) console.log(`By phase: ${JSON.stringify(count(detected.Phase.id, 'name'))}`);
 if (detected.Due) console.log(`Tasks with a due date: ${issues.filter((i) => i.values.some((v) => v.field?.id === detected.Due.id && v.date)).length}`);
 
+// The task conversation: who can be mentioned, and that a task's messages can be read.
+for (const r of nodes(head.repositories)) {
+  const [owner, name] = r.nameWithOwner.split('/');
+  const users = nodes((await gql(Q.MENTIONABLE, { owner, name })).repository?.mentionableUsers);
+  console.log(`People who can be mentioned in ${r.nameWithOwner}: ${users.map((u) => u.login).join(', ') || '(none)'}`);
+}
+const talked = issues.filter((i) => i.comments?.totalCount > 0);
+console.log(`Tasks with at least one message: ${talked.length}`);
+const sample = talked.sort((a, b) => b.comments.totalCount - a.comments.totalCount)[0] ?? issues[0];
+if (sample) {
+  const c = (await gql(Q.COMMENTS, { id: sample.id, before: null })).node?.comments;
+  console.log(
+    `Conversation on #${sample.number}: ${c?.totalCount ?? '?'} message(s), ${nodes(c).length} read` +
+      (c?.pageInfo?.hasPreviousPage ? ', earlier ones behind "show earlier"' : ''),
+  );
+}
+
 let bad = 0;
 const expect = (label, got, want) => {
   if (want === undefined) return;

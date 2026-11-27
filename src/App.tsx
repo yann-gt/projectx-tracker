@@ -316,12 +316,15 @@ export function App() {
         [task.id],
         () => source.assign(task, who, on),
       ),
-    loadComments: (task) => source.loadComments(task),
-    addComment: async (task, body) => {
-      const c = await source.addComment(task, body);
-      setProject((p) => p && { ...p, tasks: p.tasks.map((x) => (x.id === task.id ? { ...x, commentCount: x.commentCount + 1 } : x)) });
-      return c;
-    },
+    loadComments: (task, earlier) => source.loadComments(task, earlier),
+    loadMentionable: (task) => source.loadMentionable(task),
+    addComment: (task, body) => source.addComment(task, body),
+    setCommentCount: (task, total) =>
+      setProject((p) =>
+        p && p.tasks.some((x) => x.id === task.id && x.commentCount !== total)
+          ? { ...p, tasks: p.tasks.map((x) => (x.id === task.id ? { ...x, commentCount: total } : x)) }
+          : p,
+      ),
     createBranch: async (task, name) => {
       const repo = repoOf(task);
       if (!repo) throw new Error(t('loading'));
@@ -433,6 +436,7 @@ export function App() {
               project={project}
               info={info}
               repo={repoOf(selected)}
+              me={me}
               demo={demo}
               lang={lang}
               t={t}

@@ -1,5 +1,6 @@
 import type {
   Comment,
+  CommentPage,
   DataSource,
   ExternalRef,
   FieldOption,
@@ -41,6 +42,17 @@ function pull(pr: Json): PullRef {
 
 function person(p: Json): Person {
   return { id: p.id ?? p.login, login: p.login, name: p.name, avatarUrl: p.avatarUrl };
+}
+
+function comment(c: Json): Comment {
+  return {
+    id: c.id,
+    body: c.body ?? '',
+    createdAt: c.createdAt,
+    url: c.url,
+    author: c.author ? person(c.author) : null,
+    mine: !!c.viewerDidAuthor,
+  };
 }
 
 /** Find the project fields this app reads and writes, whatever language they were named in. */
@@ -267,15 +279,31 @@ export class GitHubSource implements DataSource {
     };
   }
 
-  async loadComments(task: Task): Promise<Comment[]> {
-    const data = await this.gql(Q.COMMENTS, { id: task.id });
-    return nodes(data.node?.comments).map((c) => ({
-      id: c.id,
-      body: c.body,
-      createdAt: c.createdAt,
-      url: c.url,
-      author: c.author ? person(c.author) : null,
-    }));
+  async loadComments(task: Task, earlier: string | null = null): Promise<CommentPage> {
+    const data = await this.gql(Q.COMMENTS, { id: task.id, before: earlier });
+    const c = data.node?.comments;
+    const comments = nodes(c).map(comment);
+    return {
+      comments,
+      total: c?.totalCount ?? comments.length,
+      earlier: c?.pageInfo?.hasPreviousPage ? (c.pageInfo.startCursor ?? null) : null,
+    };
+  }
+
+  // Asked once per repository and kept: the list only changes when someone joins the team.
+  private mentionable = new Map<string, Promise<Person[]>>();
+
+  loadMentionable(task: Task): Promise<Person[]> {
+    const key = task.repo;
+    let list = this.mentionable.get(key);
+    if (!list) {
+      const [owner, name] = key.split('/');
+      list = this.gql(Q.MENTIONABLE, { owner, name }).then((d) => nodes(d.repository?.mentionableUsers).map(person));
+      this.mentionable.set(key, list);
+      // a failed request is not remembered, so the next task opened asks again
+      list.catch(() => this.mentionable.delete(key));
+    }
+    return list;
   }
 
   private needItem(task: Task): string {
@@ -319,8 +347,7 @@ export class GitHubSource implements DataSource {
 
   async addComment(task: Task, body: string): Promise<Comment> {
     const data = await this.gql(Q.ADD_COMMENT, { id: task.id, body });
-    const c = data.addComment.commentEdge.node;
-    return { id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, author: c.author ? person(c.author) : null };
+    return comment(data.addComment.commentEdge.node);
   }
 
   async createBranch(task: Task, repo: RepoActivity, name: string): Promise<string> {

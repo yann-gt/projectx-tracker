@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { GraphInfo } from '../graph.ts';
-import { formatDate, type Lang, type T } from '../i18n.ts';
-import type { Comment, Person, ProjectData, RepoActivity, Task } from '../types.ts';
+import type { Lang, T } from '../i18n.ts';
+import type { Comment, CommentPage, Person, ProjectData, RepoActivity, Task } from '../types.ts';
 import { Avatar, Checks, StateTag } from './bits.tsx';
+import { Conversation } from './Conversation.tsx';
 
 export interface DetailActions {
   select: (id: string) => void;
@@ -15,8 +16,10 @@ export interface DetailActions {
   link: (blockedId: string, blockerId: string) => void;
   unlink: (blockedId: string, blockerId: string) => void;
   assign: (task: Task, person: Person, on: boolean) => void;
-  loadComments: (task: Task) => Promise<Comment[]>;
+  loadComments: (task: Task, earlier?: string | null) => Promise<CommentPage>;
+  loadMentionable: (task: Task) => Promise<Person[]>;
   addComment: (task: Task, body: string) => Promise<Comment>;
+  setCommentCount: (task: Task, total: number) => void;
   createBranch: (task: Task, name: string) => Promise<string>;
 }
 
@@ -25,6 +28,7 @@ interface Props {
   project: ProjectData;
   info: GraphInfo;
   repo: RepoActivity | null;
+  me: Person | null;
   demo: boolean;
   lang: Lang;
   t: T;
@@ -47,21 +51,26 @@ function slug(task: Task): string {
   return `${task.number}-${s}`;
 }
 
-export function Detail({ task, project, info, repo, demo, lang, t, actions }: Props) {
+export function Detail({ task, project, info, repo, me, demo, lang, t, actions }: Props) {
   const m = info.metrics.get(task.id)!;
   const byId = useMemo(() => new Map(project.tasks.map((x) => [x.id, x])), [project.tasks]);
-  const [comments, setComments] = useState<Comment[] | null>(null);
-  const [draft, setDraft] = useState('');
+  const panel = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [branch, setBranch] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    setComments(null);
-    setDraft('');
     setBranch(null);
     setProblem(null);
   }, [task.id]);
+
+  // The conversation sits at the end of a long panel: one click goes there, ready to write.
+  const toConversation = () => {
+    const section = panel.current?.querySelector('.conv');
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    section?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    section?.querySelector('textarea')?.focus({ preventScroll: true });
+  };
 
   const blockers = task.blockedBy.map((id) => byId.get(id)).filter((x): x is Task => !!x);
   const blocked = (info.children.get(task.id) ?? []).map((id) => byId.get(id)).filter((x): x is Task => !!x);
@@ -91,12 +100,29 @@ export function Detail({ task, project, info, repo, demo, lang, t, actions }: Pr
   );
 
   return (
-    <aside className="detail" aria-label={t('task')}>
+    <aside className="detail" aria-label={t('task')} ref={panel}>
       <header className="detail__head">
         <div className="detail__top">
           <span className="detail__num">
             {task.milestone ? `${t('milestone')} ` : ''}#{task.number}
           </span>
+          <button
+            className="btn btn--quiet detail__talk"
+            onClick={toConversation}
+            title={t('conversation')}
+            aria-label={`${t('conversation')} (${task.commentCount})`}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <path
+                d="M2.5 2.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H8l-3.5 3v-3h-2a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {task.commentCount}
+          </button>
           <span className="detail__spacer" />
           {task.url && (
             <a className="btn btn--quiet" href={task.url} target="_blank" rel="noreferrer">
@@ -313,6 +339,7 @@ export function Detail({ task, project, info, repo, demo, lang, t, actions }: Pr
               {t('createBranch')}
             </button>
           )}
+          {problem && <p className="problem">{problem}</p>}
         </section>
       )}
 
@@ -325,45 +352,19 @@ export function Detail({ task, project, info, repo, demo, lang, t, actions }: Pr
         )}
       </section>
 
-      <section>
-        <h3>{t('comments')}</h3>
-        {comments === null && task.commentCount > 0 && (
-          <button className="btn" disabled={busy} onClick={() => run(async () => setComments(await actions.loadComments(task)))}>
-            {t('loadComments', task.commentCount)}
-          </button>
-        )}
-        <ul className="comments">
-          {(comments ?? []).map((c) => (
-            <li key={c.id}>
-              <div className="comments__who">
-                {c.author && <Avatar person={c.author} size={18} />}
-                <b>{c.author?.login ?? '—'}</b>
-                <time>{formatDate(c.createdAt, lang)}</time>
-              </div>
-              <div className="prose" dangerouslySetInnerHTML={{ __html: html(c.body) }} />
-            </li>
-          ))}
-        </ul>
-        <form
-          className="commentbox"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const body = draft.trim();
-            if (!body) return;
-            run(async () => {
-              const c = await actions.addComment(task, body);
-              setComments((prev) => [...(prev ?? []), c]);
-              setDraft('');
-            });
-          }}
-        >
-          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('addComment')} rows={2} />
-          <button className="btn btn--primary" disabled={busy || !draft.trim()}>
-            {t('send')}
-          </button>
-        </form>
-        {problem && <p className="problem">{problem}</p>}
-      </section>
+      <Conversation
+        key={task.id}
+        task={task}
+        me={me}
+        people={people}
+        live={!demo}
+        lang={lang}
+        t={t}
+        load={actions.loadComments}
+        loadMentionable={actions.loadMentionable}
+        send={actions.addComment}
+        onTotal={actions.setCommentCount}
+      />
     </aside>
   );
 }

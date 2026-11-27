@@ -357,8 +357,7 @@ select.wide {
 }
 .phases,
 .rows,
-.links,
-.comments {
+.links {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -949,6 +948,11 @@ select.wide {
 .detail__spacer {
   flex: 1;
 }
+.detail__talk {
+  gap: 5px;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
 .detail h2 {
   font-size: 23px;
   font-weight: 700;
@@ -1077,25 +1081,116 @@ select.wide {
   list-style: none;
   margin-left: -20px;
 }
-.comments li {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+/* ---------- conversation ---------- */
+.conv__thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
 }
-.comments__who {
+.conv__earlier {
+  margin-bottom: 10px;
+}
+.msg {
+  background: var(--surface-2);
+  border-left: 3px solid transparent;
+  border-radius: var(--r-m);
+  padding: 9px 12px 10px;
+  min-width: 0;
+}
+.msg--mine {
+  border-left-color: var(--sea);
+}
+.msg__who {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
 }
-.comments__who time {
+.msg__you {
   color: var(--muted);
   font-size: 13px;
 }
-.commentbox {
+.msg__who > a,
+.msg__who > time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.msg__who > a:hover {
+  text-decoration: underline;
+}
+.msg .prose > :last-child {
+  margin-bottom: 0;
+}
+.mention {
+  color: var(--sea);
+  font-weight: 700;
+}
+.mention--me {
+  color: var(--mango-ink);
+  background: var(--banner-bg);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.conv__box {
   display: grid;
   gap: 6px;
-  justify-items: end;
-  margin-top: 10px;
+  margin-top: 12px;
+}
+.conv__field {
+  position: relative;
+}
+.conv__field textarea {
+  display: block;
+  min-height: 4.8em;
+  max-height: 40vh;
+  field-sizing: content;
+}
+.conv__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+/* The "@" menu opens upwards, over the thread, so it never falls below the end of the panel. */
+.mentions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 232px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-m);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.mentions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-s);
+  cursor: pointer;
+  min-width: 0;
+}
+.mentions li.is-active {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--mango);
+}
+.mentions li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- dialog, toast ---------- */

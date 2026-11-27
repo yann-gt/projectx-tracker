@@ -86,10 +86,19 @@ const en: Record<string, Entry> = {
   branchMade: 'Branch created:',
   notes: 'Working notes',
   noNotes: 'No description.',
-  comments: 'Comments',
-  loadComments: (n) => `Show comments (${n})`,
-  addComment: 'Add a comment…',
-  send: 'Comment',
+  conversation: 'Conversation',
+  convEmpty: 'No messages yet. Write the first one below.',
+  convEarlier: (n) => (n > 0 ? `Show earlier messages (${n})` : 'Show earlier messages'),
+  convPlaceholder: 'Write a message… type @ to mention someone',
+  convHint: 'GitHub notifies the people you mention. Ctrl+Enter sends.',
+  convHintDemo: 'Demo: messages stay on this page and nobody is notified.',
+  convSend: 'Send',
+  convYou: 'you',
+  convMentionList: 'People you can mention',
+  convLoadFailed: 'The conversation could not be loaded:',
+  convRetry: 'Try again',
+  convSendFailed: 'The message was not sent:',
+  convOpenMessage: 'Open this message on GitHub',
   title: 'Title',
   repository: 'Repository',
   description: 'Description',
@@ -203,10 +212,19 @@ const fr: Record<string, Entry> = {
   branchMade: 'Branche créée :',
   notes: 'Notes de travail',
   noNotes: 'Aucune description.',
-  comments: 'Commentaires',
-  loadComments: (n) => `Afficher les commentaires (${n})`,
-  addComment: 'Ajouter un commentaire…',
-  send: 'Commenter',
+  conversation: 'Conversation',
+  convEmpty: 'Aucun message pour le moment. Écrivez le premier ci-dessous.',
+  convEarlier: (n) => (n > 0 ? `Afficher les messages précédents (${n})` : 'Afficher les messages précédents'),
+  convPlaceholder: 'Écrire un message… tapez @ pour mentionner quelqu’un',
+  convHint: 'GitHub avertit les personnes mentionnées. Ctrl+Entrée pour envoyer.',
+  convHintDemo: 'Démo : les messages restent sur cette page et personne n’est averti.',
+  convSend: 'Envoyer',
+  convYou: 'vous',
+  convMentionList: 'Personnes à mentionner',
+  convLoadFailed: "La conversation n'a pas pu être chargée :",
+  convRetry: 'Réessayer',
+  convSendFailed: "Le message n'a pas été envoyé :",
+  convOpenMessage: 'Ouvrir ce message sur GitHub',
   title: 'Titre',
   repository: 'Dépôt',
   description: 'Description',
@@ -273,4 +291,19 @@ export function formatDate(iso: string | null, lang: Lang): string {
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString(lang === 'fr' ? 'fr-CA' : 'en-CA', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** When a message was written: the time alone for today, otherwise the day and the time. */
+export function formatWhen(iso: string, lang: Lang, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const locale = lang === 'fr' ? 'fr-CA' : 'en-CA';
+  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+  return `${day}, ${time}`;
 }

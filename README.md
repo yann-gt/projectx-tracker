@@ -2,8 +2,8 @@
 
 A web page that shows a GitHub Project as a map of tasks in working order: what has to
 finish before what, which tasks are free to start, and which ones hold up the most
-work. From the same page you change status, owners, dates and links, comment, create
-tasks and branches, and see pull requests and checks. Everything is stored in GitHub;
+work. From the same page you change status, owners, dates and links, talk about a task
+and @mention teammates, create tasks and branches, and see pull requests and checks. Everything is stored in GitHub;
 the page has no database of its own.
 
 The interface is in French and English (switch at the top right).
@@ -31,7 +31,8 @@ stored in the browser, and not part of the published site. Use it on a computer 
 trust, and stop the server (Ctrl+C) when you are done.
 
 `npm run live-check` reads the board the way the page does and prints what it finds:
-tasks, links, fields, counts by status and phase.
+tasks, links, fields, counts by status and phase, who can be mentioned, and whether a
+task's conversation can be read.
 
 ## How it maps to GitHub
 
@@ -43,6 +44,7 @@ tasks, links, fields, counts by status and phase.
 | Status, Phase, Start, Due, Deliverable | Project fields (single select, dates, text) |
 | Milestone | An issue labelled `jalon` or `milestone`, or whose title starts with either word |
 | Mark as done | Closes the issue and sets Status to the "done" option |
+| Conversation on a task | The issue's comments. An `@mention` is GitHub's own: GitHub sends the notification |
 | Code tab | Open pull requests, checks and latest commits of the repositories linked to the board |
 
 Field names are matched loosely, in either language: `Status`/`Statut`, anything
@@ -167,7 +169,17 @@ if their account is on the sign-in list. Without `public/demo/` the demo button 
   tasks that can start now, the tasks holding up the most work, and the longest
   remaining chain to the end of the project.
 - **Task panel:** status, owners, dates, links, linked pull requests and their checks,
-  a button to create a branch for the task, the working notes and comments.
+  a button to create a branch for the task, the working notes and the conversation.
+- **Conversation:** at the bottom of the task panel. It opens with the latest 30
+  messages (**Show earlier messages** brings the rest) and picks up new ones by itself
+  every half minute while the task is open. Type `@` to choose who to mention: the list
+  is the people GitHub lets you mention on the task's repository, so a new teammate
+  appears in it as soon as they have access. Arrows and Enter (or Tab) choose, Escape
+  closes the list, Ctrl+Enter sends. GitHub notifies the people mentioned, by e-mail or
+  in its own inbox according to each person's GitHub settings; it does not notify you
+  of your own mention. Messages are written in Markdown. To edit or delete one, click
+  its time to open it on GitHub. A message you have started stays in its box if you
+  look at another task, until the page is reloaded.
 - **Code tab:** open pull requests with checks and the task each one closes, and the
   latest commits.
 
@@ -187,7 +199,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present)
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), and the @mention helpers
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```
@@ -196,6 +208,8 @@ npm run build          # type check and production build
 
 - Merging or reviewing pull requests from the page (it links out to GitHub).
 - Sub-issues and draft items: drafts on a board are counted but not mapped.
-- Live updates: use **Refresh** to pick up changes made by someone else.
+- Live updates: use **Refresh** to pick up changes made by someone else. Only the
+  conversation on the open task refreshes by itself.
+- Editing or deleting a message, and reactions: done on GitHub, from the message's link.
 - Dates do not drive the layout, and a task scheduled before its blocker's due date is
   not flagged.

@@ -94,6 +94,14 @@ export interface Comment {
   body: string;
   createdAt: string;
   url: string;
+  mine: boolean; // written by the signed-in person
+}
+
+/** One page of a task's conversation, oldest first. */
+export interface CommentPage {
+  comments: Comment[];
+  total: number; // every message on the task, loaded or not
+  earlier: string | null; // cursor for the messages before this page, null when there are none
 }
 
 export interface Commit {
@@ -136,7 +144,10 @@ export interface DataSource {
   listProjects(): Promise<ProjectRef[]>;
   loadProject(ref: ProjectRef): Promise<ProjectData>;
   loadRepo(repo: RepoRef): Promise<RepoActivity>;
-  loadComments(task: Task): Promise<Comment[]>;
+  /** The latest messages of a task, or the page before `earlier`. */
+  loadComments(task: Task, earlier?: string | null): Promise<CommentPage>;
+  /** The people who can be @mentioned on a task. */
+  loadMentionable(task: Task): Promise<Person[]>;
   setStatus(project: ProjectData, task: Task, optionId: string): Promise<void>;
   setDate(project: ProjectData, task: Task, which: 'start' | 'due', date: string | null): Promise<void>;
   setOpen(task: Task, open: boolean): Promise<void>;
