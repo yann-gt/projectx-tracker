@@ -9,6 +9,7 @@
     "dev:me": "PXH_DEV_GH=1 vite",
     "live-check": "node scripts/live-check.mjs",
     "requests": "node scripts/claude-requests.mjs",
+    "meetings": "node scripts/meetings.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:graphql": "node scripts/check-graphql.mjs",

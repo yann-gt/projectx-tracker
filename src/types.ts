@@ -1,3 +1,5 @@
+import type { MeetingInput } from './meetings.ts';
+
 export type StatusCat = 'todo' | 'doing' | 'blocked' | 'done';
 
 export interface Person {
@@ -125,6 +127,34 @@ export interface RequestList {
   requests: ClaudeRequest[];
 }
 
+/** A meeting on the calendar. On GitHub it is an issue of its own, off the board. */
+export interface Meeting {
+  id: string;
+  number: number;
+  url: string;
+  repo: string; // owner/name
+  title: string;
+  start: string | null; // the instant it starts, in UTC; null when the issue was edited by hand and the date lost
+  minutes: number;
+  agenda: string;
+  files: string[];
+  cancelled: boolean; // closed on GitHub as "not planned"
+  createdAt: string;
+  author: Person | null;
+  mine: boolean;
+}
+
+/**
+ * Every meeting of a project's repositories. `ready` is false while none of them has the
+ * meeting label yet. `meetUrl` is the standing video-call link from the project's settings
+ * file, null when there is none.
+ */
+export interface MeetingList {
+  ready: boolean;
+  meetUrl: string | null;
+  meetings: Meeting[];
+}
+
 export interface Commit {
   oid: string;
   message: string;
@@ -172,6 +202,12 @@ export interface DataSource {
   /** The requests to Claude in the task's repository, for every task. `fresh` skips the short-lived copy kept in memory. */
   loadRequests(task: Task, fresh?: boolean): Promise<RequestList>;
   createRequest(task: Task, text: string): Promise<ClaudeRequest>;
+  /** The meetings of the project's repositories and the video-call link. `fresh` skips the short-lived copy kept in memory. */
+  loadMeetings(project: ProjectData, fresh?: boolean): Promise<MeetingList>;
+  createMeeting(project: ProjectData, input: MeetingInput): Promise<Meeting>;
+  updateMeeting(meeting: Meeting, input: MeetingInput): Promise<Meeting>;
+  /** Cancelled meetings stay on the calendar, struck through, and can be put back. */
+  setMeetingCancelled(meeting: Meeting, cancelled: boolean): Promise<void>;
   setStatus(project: ProjectData, task: Task, optionId: string): Promise<void>;
   setDate(project: ProjectData, task: Task, which: 'start' | 'due', date: string | null): Promise<void>;
   setOpen(task: Task, open: boolean): Promise<void>;

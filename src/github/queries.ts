@@ -228,3 +228,44 @@ mutation CreateRequest($repo: ID!, $title: String!, $body: String!, $labels: [ID
     issue { ${REQUEST} }
   }
 }`;
+
+// ----- meetings -----
+// A meeting is an issue with the meeting label, kept off the board. Closed as "not planned" means cancelled.
+const MEETING = `
+  id number url title body state stateReason createdAt viewerDidAuthor
+  repository { nameWithOwner }
+  author { login avatarUrl ... on User { name } }`;
+
+// Every meeting of a repository, newest first, the label that marks them (null until it is
+// created) and the project's settings file, which holds the link of the video call.
+export const MEETINGS = /* GraphQL */ `
+query Meetings($owner: String!, $name: String!, $label: String!, $settings: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    id
+    label(name: $label) { id name }
+    settings: object(expression: $settings) { ... on Blob { text } }
+    issues(first: 50, after: $cursor, labels: [$label], orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${MEETING} }
+    }
+  }
+}`;
+
+export const CREATE_MEETING = /* GraphQL */ `
+mutation CreateMeeting($repo: ID!, $title: String!, $body: String!, $labels: [ID!]!) {
+  createIssue(input: { repositoryId: $repo, title: $title, body: $body, labelIds: $labels }) {
+    issue { ${MEETING} }
+  }
+}`;
+
+export const UPDATE_MEETING = /* GraphQL */ `
+mutation UpdateMeeting($id: ID!, $title: String!, $body: String!) {
+  updateIssue(input: { id: $id, title: $title, body: $body }) {
+    issue { ${MEETING} }
+  }
+}`;
+
+export const CANCEL_MEETING = /* GraphQL */ `
+mutation CancelMeeting($id: ID!) {
+  closeIssue(input: { issueId: $id, stateReason: NOT_PLANNED }) { issue { id state stateReason } }
+}`;

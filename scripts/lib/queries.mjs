@@ -112,3 +112,19 @@ query RequestIssue($owner: String!, $name: String!, $number: Int!) {
     issue(number: $number) { id number title url state labels(first: 30) { nodes { name } } }
   }
 }`;
+
+// scripts/meetings.mjs: the project's settings file and the branch it is saved on.
+export const SETTINGS_FILE = /* GraphQL */ `
+query SettingsFile($owner: String!, $name: String!, $settings: String!) {
+  repository(owner: $owner, name: $name) {
+    id nameWithOwner
+    defaultBranchRef { name target { oid } }
+    settings: object(expression: $settings) { ... on Blob { text } }
+  }
+}`;
+
+// One commit that adds or replaces files on a branch, refused if the branch moved in the meantime.
+export const SAVE_FILE = /* GraphQL */ `
+mutation SaveFile($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) { commit { oid url } }
+}`;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar } from './components/Calendar.tsx';
 import { Detail, type DetailActions } from './components/Detail.tsx';
 import { LangSwitch, Login, ThemeSwitch } from './components/Login.tsx';
 import { MapView } from './components/MapView.tsx';
@@ -25,6 +26,16 @@ import type { DataSource, NewTask, Person, ProjectData, ProjectRef, RepoActivity
 type RepoResult = RepoActivity | { error: string; name: string };
 
 const LAST_PROJECT = 'pxh.project';
+const LAST_VIEW = 'pxh.view';
+type View = 'map' | 'calendar';
+
+function initialView(): View {
+  try {
+    return localStorage.getItem(LAST_VIEW) === 'calendar' ? 'calendar' : 'map';
+  } catch {
+    return 'map';
+  }
+}
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -48,6 +59,9 @@ export function App() {
   const [repos, setRepos] = useState<RepoResult[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [view, setViewState] = useState<View>(initialView);
+  // goes up each time the board is read from GitHub, so the calendar reads its meetings again too
+  const [stamp, setStamp] = useState(0);
   const projectRef = useRef<ProjectData | null>(null);
   projectRef.current = project;
 
@@ -57,6 +71,15 @@ export function App() {
     document.documentElement.dataset.theme = next;
     try {
       localStorage.setItem('pxh.theme', next);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const setView = (next: View) => {
+    setViewState(next);
+    try {
+      localStorage.setItem(LAST_VIEW, next);
     } catch {
       /* ignore */
     }
@@ -91,6 +114,7 @@ export function App() {
     try {
       const data = await src.loadProject(ref);
       setProject(data);
+      setStamp((n) => n + 1);
       setSelectedId((cur) => (cur && data.tasks.some((x) => x.id === cur) ? cur : null));
       try {
         localStorage.setItem(LAST_PROJECT, ref.id);
@@ -378,6 +402,15 @@ export function App() {
             </button>
           </>
         )}
+        {project && (
+          <div className="lang views" role="group" aria-label={t('viewSwitch')}>
+            {(['map', 'calendar'] as const).map((v) => (
+              <button key={v} className={view === v ? 'is-on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
+                {t(v)}
+              </button>
+            ))}
+          </div>
+        )}
         <span className="top__spacer" />
         <ThemeSwitch theme={theme} setTheme={setTheme} t={t} />
         <LangSwitch lang={lang} setLang={setLang} />
@@ -416,22 +449,42 @@ export function App() {
             setShowCritical={setShowCritical}
             select={setSelectedId}
           />
-          <MapView
-            key={project.id}
-            lanes={lanes}
-            laneOf={laneOf}
-            theme={theme}
-            tasks={project.tasks}
-            info={info}
-            selectedId={selectedId}
-            showCritical={showCritical}
-            matches={matches}
-            colorOf={colorOf}
-            t={t}
-            onSelect={setSelectedId}
-            onLink={link}
-            onUnlink={unlink}
-          />
+          {view === 'calendar' ? (
+            <Calendar
+              key={project.id}
+              project={project}
+              info={info}
+              selectedId={selectedId}
+              matches={matches}
+              colorOf={colorOf}
+              demo={demo}
+              lang={lang}
+              t={t}
+              stamp={stamp}
+              onSelect={setSelectedId}
+              load={(fresh) => source.loadMeetings(project, fresh)}
+              create={(input) => source.createMeeting(project, input)}
+              update={(meeting, input) => source.updateMeeting(meeting, input)}
+              setCancelled={(meeting, cancelled) => source.setMeetingCancelled(meeting, cancelled)}
+            />
+          ) : (
+            <MapView
+              key={project.id}
+              lanes={lanes}
+              laneOf={laneOf}
+              theme={theme}
+              tasks={project.tasks}
+              info={info}
+              selectedId={selectedId}
+              showCritical={showCritical}
+              matches={matches}
+              colorOf={colorOf}
+              t={t}
+              onSelect={setSelectedId}
+              onLink={link}
+              onUnlink={unlink}
+            />
+          )}
           {selected && (
             <Detail
               task={selected}

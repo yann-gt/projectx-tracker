@@ -5,6 +5,8 @@ import type {
   DataSource,
   ExternalRef,
   FieldOption,
+  Meeting,
+  MeetingList,
   NewTask,
   Person,
   ProjectData,
@@ -16,6 +18,18 @@ import type {
   RequestList,
   Task,
 } from '../types.ts';
+import {
+  hasMeetingLabel,
+  meetingBody,
+  meetingName,
+  meetingProblem,
+  meetingTitle,
+  meetLinkFrom,
+  MEETING_LABEL,
+  parseMeeting,
+  SETTINGS_EXPRESSION,
+  type MeetingInput,
+} from '../meetings.ts';
 import { hasRequestLabel, parseRequest, REQUEST_LABEL, requestBody, requestTitle } from '../requests.ts';
 import { refreshSession, saveSession, type AppConfig, type Session } from './auth.ts';
 import * as Q from './queries.ts';
@@ -70,6 +84,22 @@ function request(i: Json): ClaudeRequest {
     author: i.author ? person(i.author) : null,
     mine: !!i.viewerDidAuthor,
     answers: nodes(i.comments).map(comment),
+  };
+}
+
+function meeting(i: Json, repo: string): Meeting {
+  return {
+    id: i.id,
+    number: i.number,
+    url: i.url,
+    repo: i.repository?.nameWithOwner ?? repo,
+    title: meetingName(i.title ?? ''),
+    ...parseMeeting(i.body ?? ''),
+    // closed as completed is a meeting that was held and tidied away on GitHub: still on the calendar
+    cancelled: i.state === 'CLOSED' && i.stateReason !== 'COMPLETED',
+    createdAt: i.createdAt,
+    author: i.author ? person(i.author) : null,
+    mine: !!i.viewerDidAuthor,
   };
 }
 
@@ -244,8 +274,9 @@ export class GitHubSource implements DataSource {
       for (const item of nodes(p.items)) {
         if (item.isArchived) continue;
         if (item.content?.__typename === 'Issue') {
-          // A request to Claude that someone put on the board by hand is still not a task.
-          if (hasRequestLabel(nodes(item.content.labels))) continue;
+          // A request to Claude or a meeting that someone put on the board by hand is still not a task.
+          const labels = nodes(item.content.labels);
+          if (hasRequestLabel(labels) || hasMeetingLabel(labels)) continue;
           tasks.push(toTask(item.content, item, fields));
         }
         else if (item.content?.__typename === 'DraftIssue') drafts++;
@@ -373,6 +404,78 @@ export class GitHubSource implements DataSource {
     // the copy in memory is now out of date: the next read asks GitHub
     this.requests.delete(task.repo);
     return made;
+  }
+
+  // Meetings are read for every repository of the board at once and kept for half a minute,
+  // like the requests. Each repository's label is remembered for when a meeting is created.
+  private meetings = new Map<string, { at: number; labels: Map<string, { repoId: string; labelId: string }>; list: Promise<MeetingList> }>();
+
+  loadMeetings(project: ProjectData, fresh = false): Promise<MeetingList> {
+    const key = project.id;
+    const kept = this.meetings.get(key);
+    if (kept && !fresh && Date.now() - kept.at < 30_000) return kept.list;
+    const entry = {
+      at: Date.now(),
+      labels: new Map<string, { repoId: string; labelId: string }>(),
+      list: Promise.resolve({ ready: false, meetUrl: null, meetings: [] } as MeetingList),
+    };
+    entry.list = (async () => {
+      const meetings: Meeting[] = [];
+      let meetUrl: string | null = null;
+      for (const repo of project.repos) {
+        const [owner, name] = repo.nameWithOwner.split('/');
+        let cursor: string | null = null;
+        // newest first, four pages at most: older meetings stay on GitHub
+        for (let page = 0; page < 4; page++) {
+          const data: Json = await this.gql(Q.MEETINGS, { owner, name, label: MEETING_LABEL, settings: SETTINGS_EXPRESSION, cursor });
+          const r: Json = data.repository;
+          if (!r) throw new Error(`${repo.nameWithOwner} is not visible to your GitHub account.`);
+          if (r.label?.id) entry.labels.set(repo.nameWithOwner, { repoId: r.id, labelId: r.label.id });
+          meetUrl ??= meetLinkFrom(r.settings?.text);
+          meetings.push(...nodes(r.issues).map((i) => meeting(i, repo.nameWithOwner)));
+          cursor = r.issues?.pageInfo?.hasNextPage ? r.issues.pageInfo.endCursor : null;
+          if (!cursor) break;
+        }
+      }
+      return { ready: entry.labels.size > 0, meetUrl, meetings };
+    })();
+    this.meetings.set(key, entry);
+    entry.list.catch(() => this.meetings.get(key) === entry && this.meetings.delete(key));
+    return entry.list;
+  }
+
+  private checked(input: MeetingInput): MeetingInput {
+    const problem = meetingProblem(input);
+    if (problem) throw new Error(`This meeting cannot be saved: its ${problem} is missing or not valid.`);
+    return input;
+  }
+
+  async createMeeting(project: ProjectData, input: MeetingInput): Promise<Meeting> {
+    this.checked(input);
+    await this.loadMeetings(project);
+    // the first repository of the board that has the label
+    const home = project.repos.map((r) => ({ repo: r.nameWithOwner, at: this.meetings.get(project.id)?.labels.get(r.nameWithOwner) })).find((x) => x.at);
+    if (!home?.at) throw new Error(`The "${MEETING_LABEL}" label does not exist in this project's repositories yet.`);
+    const data = await this.gql(Q.CREATE_MEETING, {
+      repo: home.at.repoId,
+      title: meetingTitle(input.title),
+      body: meetingBody(input),
+      labels: [home.at.labelId],
+    });
+    this.meetings.delete(project.id);
+    return meeting(data.createIssue.issue, home.repo);
+  }
+
+  async updateMeeting(before: Meeting, input: MeetingInput): Promise<Meeting> {
+    this.checked(input);
+    const data = await this.gql(Q.UPDATE_MEETING, { id: before.id, title: meetingTitle(input.title), body: meetingBody(input) });
+    this.meetings.clear();
+    return meeting(data.updateIssue.issue, before.repo);
+  }
+
+  async setMeetingCancelled(target: Meeting, cancelled: boolean) {
+    await this.gql(cancelled ? Q.CANCEL_MEETING : Q.REOPEN_ISSUE, { id: target.id });
+    this.meetings.clear();
   }
 
   private needItem(task: Task): string {

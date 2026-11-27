@@ -3,6 +3,8 @@ import type {
   Comment,
   CommentPage,
   DataSource,
+  Meeting,
+  MeetingList,
   NewTask,
   Person,
   ProjectData,
@@ -12,6 +14,7 @@ import type {
   RequestList,
   Task,
 } from './types.ts';
+import { meetingProblem, type MeetingInput } from './meetings.ts';
 
 interface PlanTask {
   id: string;
@@ -44,6 +47,7 @@ export class DemoSource implements DataSource {
   private next = 1000;
   private talk = new Map<string, Comment[]>();
   private asked: ClaudeRequest[] = [];
+  private met: Meeting[] = [];
 
   private async load(): Promise<Plan> {
     if (!this.plan) {
@@ -154,6 +158,44 @@ export class DemoSource implements DataSource {
     };
     this.asked = [made, ...this.asked];
     return made;
+  }
+
+  async loadMeetings(): Promise<MeetingList> {
+    // the demo has no video-call link: that one lives in the real project's own repository
+    return { ready: true, meetUrl: null, meetings: [...this.met] };
+  }
+
+  async createMeeting(_project: ProjectData, input: MeetingInput): Promise<Meeting> {
+    if (meetingProblem(input)) throw new Error('This meeting needs a name, a date and a time.');
+    const n = this.next++;
+    const made: Meeting = {
+      id: `m${n}`,
+      number: n,
+      url: '',
+      repo: REPO.nameWithOwner,
+      title: input.title.trim(),
+      start: input.start,
+      minutes: input.minutes,
+      agenda: input.agenda.trim(),
+      files: input.files.filter((f) => f.trim()),
+      cancelled: false,
+      createdAt: new Date().toISOString(),
+      author: ME,
+      mine: true,
+    };
+    this.met = [...this.met, made];
+    return made;
+  }
+
+  async updateMeeting(before: Meeting, input: MeetingInput): Promise<Meeting> {
+    if (meetingProblem(input)) throw new Error('This meeting needs a name, a date and a time.');
+    const next: Meeting = { ...before, title: input.title.trim(), start: input.start, minutes: input.minutes, agenda: input.agenda.trim(), files: input.files.filter((f) => f.trim()) };
+    this.met = this.met.map((m) => (m.id === before.id ? next : m));
+    return next;
+  }
+
+  async setMeetingCancelled(target: Meeting, cancelled: boolean) {
+    this.met = this.met.map((m) => (m.id === target.id ? { ...m, cancelled } : m));
   }
 
   async setStatus() {}

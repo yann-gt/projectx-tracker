@@ -3,9 +3,9 @@
 A web page that shows a GitHub Project as a map of tasks in working order: what has to
 finish before what, which tasks are free to start, and which ones hold up the most
 work. From the same page you change status, owners, dates and links, talk about a task
-and @mention teammates, leave requests for Claude, create tasks and branches, and see
-pull requests and checks. Everything is stored in GitHub;
-the page has no database of its own.
+and @mention teammates, leave requests for Claude, see every date on a calendar and
+schedule meetings, create tasks and branches, and see pull requests and checks.
+Everything is stored in GitHub; the page has no database of its own.
 
 The interface is in French and English (switch at the top right).
 
@@ -33,7 +33,8 @@ trust, and stop the server (Ctrl+C) when you are done.
 
 `npm run live-check` reads the board the way the page does and prints what it finds:
 tasks, links, fields, counts by status and phase, who can be mentioned, whether a
-task's conversation can be read, and whether requests to Claude are set up.
+task's conversation can be read, whether requests to Claude are set up, and whether
+meetings are set up and the meeting link is saved (the link itself is never printed).
 
 ## How it maps to GitHub
 
@@ -47,6 +48,8 @@ task's conversation can be read, and whether requests to Claude are set up.
 | Mark as done | Closes the issue and sets Status to the "done" option |
 | Conversation on a task | The issue's comments. An `@mention` is GitHub's own: GitHub sends the notification |
 | Request to Claude on a task | An issue of its own with the label `demande-claude`, naming its task, never added to the board. Open means waiting, closed means handled; its comments are the answers |
+| Meeting on the calendar | An issue of its own with the label `reunion`, never added to the board. Its body holds the agenda, the related files and the date. Closed as "not planned" means cancelled |
+| The team's meeting link | `meetUrl` in `.tracker/settings.json`, a file in the project's own repository, read after sign-in |
 | Code tab | Open pull requests, checks and latest commits of the repositories linked to the board |
 
 Field names are matched loosely, in either language: `Status`/`Statut`, anything
@@ -188,6 +191,12 @@ if their account is on the sign-in list. Without `public/demo/` the demo button 
   Everyone who can open the board can read them. A request is not a task: it never
   appears on the map. Nothing in a request is carried out by itself; see "Requests to
   Claude" below for what happens to them.
+- **Calendar:** the **Map / Calendar** switch at the top shows a month in place of the
+  map: meetings, due dates and milestones, and start dates if you turn them on. A task
+  past its due date and not done is outlined in red. Click a task to open its panel,
+  a meeting to see when it is, the agenda, the related files, the button to join and
+  **Add to Google Calendar**. **New meeting**, or the "+" of a day, schedules one;
+  **Change** and **Cancel the meeting** are on the meeting itself. See "Meetings" below.
 - **Code tab:** open pull requests with checks and the task each one closes, and the
   latest commits.
 
@@ -223,6 +232,43 @@ GitHub tells the repository's watchers about each new request, like any new issu
 page itself cannot mark a request handled, edit it or delete it: that is done with
 `answer`, or on GitHub from the request's time link.
 
+## Meetings
+
+A meeting is scheduled from the calendar: a subject, a day, a time, a length, an agenda
+and the related files (one per line: a link, or a few words and a link). Everyone who
+can open the board sees it, each in their own time zone: the meeting is stored as one
+instant, so 19:00 in Port-au-Prince shows as 18:00 in Chicago. Type `@` and a GitHub
+username in the agenda and GitHub notifies that person.
+
+Every meeting uses the same standing link. The page shows it as **Join on Google
+Meet** on each meeting and beside the next meeting, and puts it in the event that
+**Add to Google Calendar** fills in. That button opens Google Calendar with the event
+ready; nothing is saved there until the person presses Save in Google Calendar. The
+tracker itself never signs in to Google.
+
+Set it up once, from the tracker folder with the GitHub CLI signed in:
+
+```bash
+npm run meetings -- setup                                        # creates the reunion label
+npm run meetings -- setup --meet-file ../handoff/meet-link.txt   # also saves the meeting link
+```
+
+- Until the label exists the calendar shows task dates only and says that meetings are
+  not set up.
+- The link is taken from the file (the first `https://meet.google.com/…` address in it)
+  or from `--meet https://…`, and saved as `meetUrl` in `.tracker/settings.json` by one
+  commit on the default branch of the project's repository. The command never prints
+  it. Whatever else the settings file holds is kept; a settings file that cannot be
+  read is left alone. Run the command again with another link to change it.
+- The link is in the project's repository and nowhere else: not in this code, not in
+  `config.json`, not in the meetings themselves. Someone who cannot open the repository
+  cannot get it from the page.
+
+To change a meeting's subject, agenda or date, use **Change**: on GitHub the date sits
+in the last lines of the issue, and a date edited there by hand may no longer be read
+(the calendar then lists the meeting apart and asks for the date again). A meeting that
+was held can be left open or closed as completed on GitHub; both stay on the calendar.
+
 ## Another project
 
 Either create a board in GitHub Projects and add issues by hand (the tracker picks up
@@ -235,7 +281,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, and how a request to Claude is written and read back
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, and the calendar's dates across time zones
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```
@@ -244,8 +290,10 @@ npm run build          # type check and production build
 
 - Merging or reviewing pull requests from the page (it links out to GitHub).
 - Sub-issues and draft items: drafts on a board are counted but not mapped.
-- Live updates: use **Refresh** to pick up changes made by someone else. Only the
-  conversation on the open task refreshes by itself.
+- Live updates: use **Refresh** to pick up changes made by someone else, meetings
+  included. Only the conversation on the open task refreshes by itself.
+- Meetings that repeat, invitations and reminders: each meeting is scheduled once, and
+  each person adds it to their own calendar with **Add to Google Calendar**.
 - Editing or deleting a message, and reactions: done on GitHub, from the message's link.
 - Dates do not drive the layout, and a task scheduled before its blocker's due date is
   not flagged.

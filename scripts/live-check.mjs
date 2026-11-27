@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import * as Q from '../src/github/queries.ts';
 import { REQUEST_LABEL } from '../src/requests.ts';
+import { endInstant, isGoogleMeet, MEETING_LABEL, meetLinkFrom, parseMeeting, SETTINGS_EXPRESSION, SETTINGS_PATH } from '../src/meetings.ts';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -132,6 +133,26 @@ for (const r of nodes(head.repositories)) {
   );
   const onBoard = issues.filter((i) => nodes(i.labels).some((l) => l.name.toLowerCase() === REQUEST_LABEL)).length;
   if (onBoard) console.log(`  ${onBoard} request(s) were added to the board by hand: the map leaves them out`);
+}
+
+// Meetings: is the label there, can the meetings be read, is the meeting link saved (it is never printed).
+for (const r of nodes(head.repositories)) {
+  const [owner, name] = r.nameWithOwner.split('/');
+  const found = (await gql(Q.MEETINGS, { owner, name, label: MEETING_LABEL, settings: SETTINGS_EXPRESSION, cursor: null })).repository;
+  const all = nodes(found?.issues).map((i) => ({ ...parseMeeting(i.body ?? ''), cancelled: i.state === 'CLOSED' && i.stateReason !== 'COMPLETED' }));
+  const live = all.filter((m) => m.start && !m.cancelled);
+  const coming = live.filter((m) => new Date(endInstant(m.start, m.minutes)).getTime() > Date.now()).length;
+  const link = meetLinkFrom(found?.settings?.text);
+  console.log(
+    `Meetings in ${r.nameWithOwner}: label "${MEETING_LABEL}" ${found?.label ? 'present' : 'MISSING (run: npm run meetings -- setup)'}` +
+      `, ${coming} to come, ${live.length - coming} past, ${all.filter((m) => m.cancelled).length} cancelled, ${all.filter((m) => !m.start && !m.cancelled).length} without a readable date` +
+      (found?.issues?.pageInfo?.hasNextPage ? ' (first 50)' : ''),
+  );
+  const onBoard = issues.filter((i) => nodes(i.labels).some((l) => l.name.toLowerCase() === MEETING_LABEL)).length;
+  if (onBoard) console.log(`  ${onBoard} meeting(s) were added to the board by hand: the map leaves them out`);
+  console.log(
+    `Meeting link in ${r.nameWithOwner}: ${link ? `saved in ${SETTINGS_PATH}${isGoogleMeet(link) ? ' (a Google Meet address)' : ' (not a Google Meet address)'}` : found?.settings ? `${SETTINGS_PATH} exists but holds no usable link` : `NOT SAVED (run: npm run meetings -- setup --meet-file <file>)`}`,
+  );
 }
 
 let bad = 0;
