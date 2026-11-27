@@ -1,4 +1,5 @@
 import type {
+  ClaudeRequest,
   Comment,
   CommentPage,
   DataSource,
@@ -12,8 +13,10 @@ import type {
   PullRef,
   RepoActivity,
   RepoRef,
+  RequestList,
   Task,
 } from '../types.ts';
+import { hasRequestLabel, parseRequest, REQUEST_LABEL, requestBody, requestTitle } from '../requests.ts';
 import { refreshSession, saveSession, type AppConfig, type Session } from './auth.ts';
 import * as Q from './queries.ts';
 
@@ -52,6 +55,21 @@ function comment(c: Json): Comment {
     url: c.url,
     author: c.author ? person(c.author) : null,
     mine: !!c.viewerDidAuthor,
+  };
+}
+
+function request(i: Json): ClaudeRequest {
+  const parsed = parseRequest(i.body ?? '');
+  return {
+    id: i.id,
+    number: i.number,
+    url: i.url,
+    ...parsed,
+    open: i.state !== 'CLOSED',
+    createdAt: i.createdAt,
+    author: i.author ? person(i.author) : null,
+    mine: !!i.viewerDidAuthor,
+    answers: nodes(i.comments).map(comment),
   };
 }
 
@@ -225,7 +243,11 @@ export class GitHubSource implements DataSource {
       fields ??= detectFields(nodes(p.fields));
       for (const item of nodes(p.items)) {
         if (item.isArchived) continue;
-        if (item.content?.__typename === 'Issue') tasks.push(toTask(item.content, item, fields));
+        if (item.content?.__typename === 'Issue') {
+          // A request to Claude that someone put on the board by hand is still not a task.
+          if (hasRequestLabel(nodes(item.content.labels))) continue;
+          tasks.push(toTask(item.content, item, fields));
+        }
         else if (item.content?.__typename === 'DraftIssue') drafts++;
       }
       cursor = p.items?.pageInfo?.hasNextPage ? p.items.pageInfo.endCursor : null;
@@ -304,6 +326,53 @@ export class GitHubSource implements DataSource {
       list.catch(() => this.mentionable.delete(key));
     }
     return list;
+  }
+
+  // Requests are read for the whole repository at once and kept for half a minute, so going
+  // from task to task does not ask GitHub again each time.
+  private requests = new Map<string, { at: number; labelId: string | null; repoId: string; list: Promise<RequestList> }>();
+
+  loadRequests(task: Task, fresh = false): Promise<RequestList> {
+    const key = task.repo;
+    const kept = this.requests.get(key);
+    if (kept && !fresh && Date.now() - kept.at < 30_000) return kept.list;
+    const [owner, name] = key.split('/');
+    const entry = { at: Date.now(), labelId: null as string | null, repoId: task.repoId, list: Promise.resolve({ ready: false, requests: [] } as RequestList) };
+    entry.list = (async () => {
+      const requests: ClaudeRequest[] = [];
+      let cursor: string | null = null;
+      // newest first, four pages at most: older handled requests stay on GitHub
+      for (let page = 0; page < 4; page++) {
+        const data: Json = await this.gql(Q.REQUESTS, { owner, name, label: REQUEST_LABEL, cursor });
+        const r: Json = data.repository;
+        if (!r) throw new Error(`${key} is not visible to your GitHub account.`);
+        entry.labelId = r.label?.id ?? null;
+        entry.repoId = r.id;
+        requests.push(...nodes(r.issues).map(request));
+        cursor = r.issues?.pageInfo?.hasNextPage ? r.issues.pageInfo.endCursor : null;
+        if (!cursor) break;
+      }
+      return { ready: !!entry.labelId, requests };
+    })();
+    this.requests.set(key, entry);
+    entry.list.catch(() => this.requests.get(key) === entry && this.requests.delete(key));
+    return entry.list;
+  }
+
+  async createRequest(task: Task, text: string): Promise<ClaudeRequest> {
+    await this.loadRequests(task);
+    const entry = this.requests.get(task.repo);
+    if (!entry?.labelId) throw new Error(`The "${REQUEST_LABEL}" label does not exist in ${task.repo} yet.`);
+    const data = await this.gql(Q.CREATE_REQUEST, {
+      repo: entry.repoId,
+      title: requestTitle(task, text),
+      body: requestBody(task, text),
+      labels: [entry.labelId],
+    });
+    const made = request(data.createIssue.issue);
+    // the copy in memory is now out of date: the next read asks GitHub
+    this.requests.delete(task.repo);
+    return made;
   }
 
   private needItem(task: Task): string {

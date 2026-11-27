@@ -201,3 +201,30 @@ export const ADD_TO_PROJECT = /* GraphQL */ `
 mutation AddToProject($project: ID!, $content: ID!) {
   addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
 }`;
+
+// ----- requests to Claude -----
+// A request is an issue with the request label, kept off the board. Its comments are the answers.
+const REQUEST = `
+  id number url body state createdAt viewerDidAuthor
+  author { login avatarUrl ... on User { name } }
+  comments(last: 20) { nodes { ${COMMENT} } }`;
+
+// Every request of a repository, newest first, and the label that marks them (null until it is created).
+export const REQUESTS = /* GraphQL */ `
+query Requests($owner: String!, $name: String!, $label: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    id
+    label(name: $label) { id name }
+    issues(first: 50, after: $cursor, labels: [$label], orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${REQUEST} }
+    }
+  }
+}`;
+
+export const CREATE_REQUEST = /* GraphQL */ `
+mutation CreateRequest($repo: ID!, $title: String!, $body: String!, $labels: [ID!]!) {
+  createIssue(input: { repositoryId: $repo, title: $title, body: $body, labelIds: $labels }) {
+    issue { ${REQUEST} }
+  }
+}`;

@@ -1,4 +1,4 @@
-// GraphQL documents used by scripts/import-plan.mjs (validated by `npm run check:graphql`).
+// GraphQL documents used only by the scripts (validated by `npm run check:graphql`).
 
 export const OWNER = /* GraphQL */ `
 query Owner($login: String!) {
@@ -103,4 +103,12 @@ mutation AddBlockedBy($issue: ID!, $blocker: ID!) {
 export const ASSIGN = /* GraphQL */ `
 mutation Assign($id: ID!, $people: [ID!]!) {
   addAssigneesToAssignable(input: { assignableId: $id, assigneeIds: $people }) { clientMutationId }
+}`;
+
+// scripts/claude-requests.mjs: the issue an answer is about to be posted on.
+export const REQUEST_ISSUE = /* GraphQL */ `
+query RequestIssue($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) { id number title url state labels(first: 30) { nodes { name } } }
+  }
 }`;

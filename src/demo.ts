@@ -1,4 +1,5 @@
 import type {
+  ClaudeRequest,
   Comment,
   CommentPage,
   DataSource,
@@ -8,6 +9,7 @@ import type {
   ProjectRef,
   RepoActivity,
   RepoRef,
+  RequestList,
   Task,
 } from './types.ts';
 
@@ -41,6 +43,7 @@ export class DemoSource implements DataSource {
   private plan: Plan | null = null;
   private next = 1000;
   private talk = new Map<string, Comment[]>();
+  private asked: ClaudeRequest[] = [];
 
   private async load(): Promise<Plan> {
     if (!this.plan) {
@@ -130,6 +133,29 @@ export class DemoSource implements DataSource {
     const plan = await this.load();
     return Object.keys(plan.team).map((k) => ({ id: k, login: k, name: k }));
   }
+  async loadRequests(): Promise<RequestList> {
+    return { ready: true, requests: [...this.asked] };
+  }
+
+  async createRequest(task: Task, text: string): Promise<ClaudeRequest> {
+    const n = this.next++;
+    const made: ClaudeRequest = {
+      id: `r${n}`,
+      number: n,
+      url: '',
+      text: text.trim(),
+      taskId: task.id,
+      taskNumber: task.number,
+      open: true,
+      createdAt: new Date().toISOString(),
+      author: ME,
+      mine: true,
+      answers: [],
+    };
+    this.asked = [made, ...this.asked];
+    return made;
+  }
+
   async setStatus() {}
   async setDate() {}
   async setOpen() {}

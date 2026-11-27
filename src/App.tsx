@@ -325,6 +325,8 @@ export function App() {
           ? { ...p, tasks: p.tasks.map((x) => (x.id === task.id ? { ...x, commentCount: total } : x)) }
           : p,
       ),
+    loadRequests: (task, fresh) => source.loadRequests(task, fresh),
+    createRequest: (task, text) => source.createRequest(task, text),
     createBranch: async (task, name) => {
       const repo = repoOf(task);
       if (!repo) throw new Error(t('loading'));

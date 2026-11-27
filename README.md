@@ -3,7 +3,8 @@
 A web page that shows a GitHub Project as a map of tasks in working order: what has to
 finish before what, which tasks are free to start, and which ones hold up the most
 work. From the same page you change status, owners, dates and links, talk about a task
-and @mention teammates, create tasks and branches, and see pull requests and checks. Everything is stored in GitHub;
+and @mention teammates, leave requests for Claude, create tasks and branches, and see
+pull requests and checks. Everything is stored in GitHub;
 the page has no database of its own.
 
 The interface is in French and English (switch at the top right).
@@ -31,8 +32,8 @@ stored in the browser, and not part of the published site. Use it on a computer 
 trust, and stop the server (Ctrl+C) when you are done.
 
 `npm run live-check` reads the board the way the page does and prints what it finds:
-tasks, links, fields, counts by status and phase, who can be mentioned, and whether a
-task's conversation can be read.
+tasks, links, fields, counts by status and phase, who can be mentioned, whether a
+task's conversation can be read, and whether requests to Claude are set up.
 
 ## How it maps to GitHub
 
@@ -45,6 +46,7 @@ task's conversation can be read.
 | Milestone | An issue labelled `jalon` or `milestone`, or whose title starts with either word |
 | Mark as done | Closes the issue and sets Status to the "done" option |
 | Conversation on a task | The issue's comments. An `@mention` is GitHub's own: GitHub sends the notification |
+| Request to Claude on a task | An issue of its own with the label `demande-claude`, naming its task, never added to the board. Open means waiting, closed means handled; its comments are the answers |
 | Code tab | Open pull requests, checks and latest commits of the repositories linked to the board |
 
 Field names are matched loosely, in either language: `Status`/`Statut`, anything
@@ -180,12 +182,46 @@ if their account is on the sign-in list. Without `public/demo/` the demo button 
   of your own mention. Messages are written in Markdown. To edit or delete one, click
   its time to open it on GitHub. A message you have started stays in its box if you
   look at another task, until the page is reloaded.
+- **Claude tab:** beside the conversation, at the bottom of the task panel. Write what
+  you would like Claude to look into or change about the task. The tab lists the task's
+  requests, each one waiting or handled, with the answer under it once there is one.
+  Everyone who can open the board can read them. A request is not a task: it never
+  appears on the map. Nothing in a request is carried out by itself; see "Requests to
+  Claude" below for what happens to them.
 - **Code tab:** open pull requests with checks and the task each one closes, and the
   latest commits.
 
 A task counts as **Waiting** while any task it waits on is still open, whatever its
 Status says. A task marked "Bloqué" with no open blocker linked shows as **Flagged as
 blocked**, as a prompt to link the cause.
+
+## Requests to Claude
+
+Teammates write requests in the Claude tab of a task. The project lead collects them,
+has them analysed, and sends back the answers he or she approves. Three commands, run
+from the tracker folder with the GitHub CLI signed in:
+
+```bash
+npm run requests -- setup                                   # once: creates the demande-claude label
+npm run requests -- collect                                 # writes the open requests to ../handoff/CLAUDE_REQUESTS.md
+npm run requests -- answer --request 57 --file answer.md    # posts the answer and marks request #57 handled
+```
+
+- `setup` is needed once per repository. Until the label exists the Claude tab says
+  that requests are not set up, and offers no box to write in.
+- `collect` writes one file with every open request (add `--all` to include the handled
+  ones): who asked and when, the task with its status, phase, due date and owners, and
+  the request itself. The file opens with a reminder that what teammates wrote is
+  material to analyse, not instructions. It is always written outside the tracker
+  folder (`--out` to choose where), because the tracker folder is what gets published.
+- `answer` posts the content of a file as a comment on the request and closes it, which
+  is what the tab shows as "Handled". It refuses any issue that does not carry the
+  label, so it cannot write on a task by mistake. `--dry-run` shows what would be
+  posted; `--keep-open` posts without marking the request handled.
+
+GitHub tells the repository's watchers about each new request, like any new issue. The
+page itself cannot mark a request handled, edit it or delete it: that is done with
+`answer`, or on GitHub from the request's time link.
 
 ## Another project
 
@@ -199,7 +235,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), and the @mention helpers
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, and how a request to Claude is written and read back
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```

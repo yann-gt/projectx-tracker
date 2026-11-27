@@ -3,9 +3,10 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { GraphInfo } from '../graph.ts';
 import type { Lang, T } from '../i18n.ts';
-import type { Comment, CommentPage, Person, ProjectData, RepoActivity, Task } from '../types.ts';
+import type { ClaudeRequest, Comment, CommentPage, Person, ProjectData, RepoActivity, RequestList, Task } from '../types.ts';
 import { Avatar, Checks, StateTag } from './bits.tsx';
 import { Conversation } from './Conversation.tsx';
+import { Requests } from './Requests.tsx';
 
 export interface DetailActions {
   select: (id: string) => void;
@@ -20,6 +21,8 @@ export interface DetailActions {
   loadMentionable: (task: Task) => Promise<Person[]>;
   addComment: (task: Task, body: string) => Promise<Comment>;
   setCommentCount: (task: Task, total: number) => void;
+  loadRequests: (task: Task, fresh?: boolean) => Promise<RequestList>;
+  createRequest: (task: Task, text: string) => Promise<ClaudeRequest>;
   createBranch: (task: Task, name: string) => Promise<string>;
 }
 
@@ -38,6 +41,10 @@ interface Props {
 function html(md: string): string {
   return DOMPurify.sanitize(marked.parse(md, { gfm: true, async: false }) as string);
 }
+
+type TalkTab = 'talk' | 'claude';
+// The tab last used stays the one shown when another task is opened.
+let lastTab: TalkTab = 'talk';
 
 function slug(task: Task): string {
   const s = task.title
@@ -58,18 +65,29 @@ export function Detail({ task, project, info, repo, me, demo, lang, t, actions }
   const [busy, setBusy] = useState(false);
   const [branch, setBranch] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tab, setTabState] = useState<TalkTab>(lastTab);
+  const [asked, setAsked] = useState<number | null>(null);
+  const setTab = (next: TalkTab) => {
+    lastTab = next;
+    setTabState(next);
+  };
 
   useEffect(() => {
     setBranch(null);
     setProblem(null);
+    setAsked(null);
   }, [task.id]);
 
   // The conversation sits at the end of a long panel: one click goes there, ready to write.
   const toConversation = () => {
-    const section = panel.current?.querySelector('.conv');
+    setTab('talk');
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    section?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-    section?.querySelector('textarea')?.focus({ preventScroll: true });
+    // after the tab has been drawn, so the box exists to take the focus
+    window.requestAnimationFrame(() => {
+      const section = panel.current?.querySelector('.talk');
+      section?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+      section?.querySelector<HTMLTextAreaElement>('.conv textarea')?.focus({ preventScroll: true });
+    });
   };
 
   const blockers = task.blockedBy.map((id) => byId.get(id)).filter((x): x is Task => !!x);
@@ -352,19 +370,55 @@ export function Detail({ task, project, info, repo, me, demo, lang, t, actions }
         )}
       </section>
 
-      <Conversation
-        key={task.id}
-        task={task}
-        me={me}
-        people={people}
-        live={!demo}
-        lang={lang}
-        t={t}
-        load={actions.loadComments}
-        loadMentionable={actions.loadMentionable}
-        send={actions.addComment}
-        onTotal={actions.setCommentCount}
-      />
+      <section className="talk">
+        <div className="tabs" role="tablist">
+          <button
+            role="tab"
+            id="tab-talk"
+            aria-controls="panel-talk"
+            aria-selected={tab === 'talk'}
+            className={tab === 'talk' ? 'is-on' : ''}
+            onClick={() => setTab('talk')}
+          >
+            {t('conversation')} <span className="tally">{task.commentCount}</span>
+          </button>
+          <button
+            role="tab"
+            id="tab-claude"
+            aria-controls="panel-claude"
+            aria-selected={tab === 'claude'}
+            className={tab === 'claude' ? 'is-on' : ''}
+            onClick={() => setTab('claude')}
+          >
+            {t('reqTab')} {asked !== null && <span className="tally">{asked}</span>}
+          </button>
+        </div>
+        <Conversation
+          key={task.id}
+          task={task}
+          hidden={tab !== 'talk'}
+          me={me}
+          people={people}
+          live={!demo}
+          lang={lang}
+          t={t}
+          load={actions.loadComments}
+          loadMentionable={actions.loadMentionable}
+          send={actions.addComment}
+          onTotal={actions.setCommentCount}
+        />
+        <Requests
+          key={`claude-${task.id}`}
+          task={task}
+          hidden={tab !== 'claude'}
+          demo={demo}
+          lang={lang}
+          t={t}
+          load={actions.loadRequests}
+          send={actions.createRequest}
+          onCount={setAsked}
+        />
+      </section>
     </aside>
   );
 }

@@ -1081,6 +1081,67 @@ select.wide {
   list-style: none;
   margin-left: -20px;
 }
+/* ---------- conversation and requests to Claude: two tabs at the end of the task panel ---------- */
+.detail .talk {
+  padding-top: 4px;
+}
+.talk .tabs {
+  margin-bottom: 14px;
+}
+.talk .tabs button {
+  padding: 8px 6px 9px;
+  font-size: 16.5px;
+}
+.req__intro {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.req__list,
+.request__answers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.request {
+  background: var(--surface-2);
+  border-left: 3px solid var(--mango);
+  border-radius: var(--r-m);
+  padding: 9px 12px 10px;
+  min-width: 0;
+}
+.request--handled {
+  border-left-color: var(--palm);
+}
+.request > .prose > :last-child,
+.request__answers .prose > :last-child {
+  margin-bottom: 0;
+}
+.request__state {
+  display: flex;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.request__answers {
+  margin-top: 10px;
+}
+.request__answers li {
+  background: var(--surface);
+  border-radius: var(--r-s);
+  padding: 8px 10px 9px;
+  min-width: 0;
+}
+.request__label {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--palm-ink);
+  background: var(--palm-wash);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
 /* ---------- conversation ---------- */
 .conv__thread {
   list-style: none;

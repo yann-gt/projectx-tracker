@@ -104,6 +104,27 @@ export interface CommentPage {
   earlier: string | null; // cursor for the messages before this page, null when there are none
 }
 
+/** A request a teammate wrote to Claude about a task. On GitHub it is an issue of its own, off the board. */
+export interface ClaudeRequest {
+  id: string;
+  number: number;
+  url: string;
+  text: string; // what the person wrote, without the footer that links it to its task
+  taskId: string | null;
+  taskNumber: number | null;
+  open: boolean; // open = waiting for an answer, closed = handled
+  createdAt: string;
+  author: Person | null;
+  mine: boolean;
+  answers: Comment[];
+}
+
+/** Every request of one repository. `ready` is false while the repository has no request label yet. */
+export interface RequestList {
+  ready: boolean;
+  requests: ClaudeRequest[];
+}
+
 export interface Commit {
   oid: string;
   message: string;
@@ -148,6 +169,9 @@ export interface DataSource {
   loadComments(task: Task, earlier?: string | null): Promise<CommentPage>;
   /** The people who can be @mentioned on a task. */
   loadMentionable(task: Task): Promise<Person[]>;
+  /** The requests to Claude in the task's repository, for every task. `fresh` skips the short-lived copy kept in memory. */
+  loadRequests(task: Task, fresh?: boolean): Promise<RequestList>;
+  createRequest(task: Task, text: string): Promise<ClaudeRequest>;
   setStatus(project: ProjectData, task: Task, optionId: string): Promise<void>;
   setDate(project: ProjectData, task: Task, which: 'start' | 'due', date: string | null): Promise<void>;
   setOpen(task: Task, open: boolean): Promise<void>;

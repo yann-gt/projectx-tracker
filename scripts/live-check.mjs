@@ -7,6 +7,7 @@
 // Token: GH_TOKEN or GITHUB_TOKEN, otherwise the GitHub CLI's sign-in. It is never printed.
 import { execFileSync } from 'node:child_process';
 import * as Q from '../src/github/queries.ts';
+import { REQUEST_LABEL } from '../src/requests.ts';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -117,6 +118,20 @@ if (sample) {
     `Conversation on #${sample.number}: ${c?.totalCount ?? '?'} message(s), ${nodes(c).length} read` +
       (c?.pageInfo?.hasPreviousPage ? ', earlier ones behind "show earlier"' : ''),
   );
+}
+
+// Requests to Claude: is the label there, and can the requests be read.
+for (const r of nodes(head.repositories)) {
+  const [owner, name] = r.nameWithOwner.split('/');
+  const found = (await gql(Q.REQUESTS, { owner, name, label: REQUEST_LABEL, cursor: null })).repository;
+  const asked = nodes(found?.issues);
+  console.log(
+    `Requests to Claude in ${r.nameWithOwner}: label "${REQUEST_LABEL}" ${found?.label ? 'present' : 'MISSING (run: npm run requests -- setup)'}` +
+      `, ${asked.filter((i) => i.state !== 'CLOSED').length} open, ${asked.filter((i) => i.state === 'CLOSED').length} handled` +
+      (found?.issues?.pageInfo?.hasNextPage ? ' (first 50)' : ''),
+  );
+  const onBoard = issues.filter((i) => nodes(i.labels).some((l) => l.name.toLowerCase() === REQUEST_LABEL)).length;
+  if (onBoard) console.log(`  ${onBoard} request(s) were added to the board by hand: the map leaves them out`);
 }
 
 let bad = 0;

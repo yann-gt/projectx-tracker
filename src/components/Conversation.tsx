@@ -14,6 +14,8 @@ const drafts = new Map<string, string>();
 
 interface Props {
   task: Task;
+  /** Shown or not: the thread keeps its place, and keeps refreshing, behind the other tab. */
+  hidden: boolean;
   me: Person | null;
   /** People already known for the task's repository; GitHub's own list is added to them. */
   people: Person[];
@@ -31,7 +33,7 @@ interface Props {
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Markdown to safe HTML, with links opening in a new tab and mentions of known people marked. */
-function render(body: string, known: ReadonlySet<string>, me: string | null): string {
+export function renderMessage(body: string, known: ReadonlySet<string>, me: string | null): string {
   const box = document.createElement('template');
   box.innerHTML = DOMPurify.sanitize(marked.parse(body, { gfm: true, breaks: true, async: false }) as string);
   for (const a of box.content.querySelectorAll('a[href]')) {
@@ -63,7 +65,7 @@ function render(body: string, known: ReadonlySet<string>, me: string | null): st
 }
 
 function Message({ c, known, me, lang, t }: { c: Comment; known: ReadonlySet<string>; me: string | null; lang: Lang; t: T }) {
-  const body = useMemo(() => render(c.body, known, me), [c.body, known, me]);
+  const body = useMemo(() => renderMessage(c.body, known, me), [c.body, known, me]);
   const when = <time dateTime={c.createdAt}>{formatWhen(c.createdAt, lang)}</time>;
   return (
     <li className={c.mine ? 'msg msg--mine' : 'msg'}>
@@ -92,7 +94,7 @@ function withLatest(shown: Comment[] | null, page: CommentPage): Comment[] {
   return [...shown.filter((c) => c.createdAt < oldest && !fresh.has(c.id)), ...page.comments];
 }
 
-export function Conversation({ task, me, people, live, lang, t, load, loadMentionable, send, onTotal }: Props) {
+export function Conversation({ task, hidden, me, people, live, lang, t, load, loadMentionable, send, onTotal }: Props) {
   const [thread, setThread] = useState<Comment[] | null>(null);
   const [total, setTotal] = useState(task.commentCount);
   const [earlier, setEarlier] = useState<string | null>(null);
@@ -284,14 +286,10 @@ export function Conversation({ task, me, people, live, lang, t, load, loadMentio
   };
 
   const listId = `mention-list-${task.number}`;
-  const hidden = earlier ? Math.max(0, total - (thread?.length ?? 0)) : 0;
+  const notShown = earlier ? Math.max(0, total - (thread?.length ?? 0)) : 0;
 
   return (
-    <section className="conv">
-      <h3>
-        {t('conversation')} <span className="tally">{total}</span>
-      </h3>
-
+    <div className="conv" hidden={hidden} role="tabpanel" id="panel-talk" aria-labelledby="tab-talk">
       {thread === null && !loadError && <p className="muted">{t('loading')}</p>}
       {loadError && (
         <p className="problem" role="alert">
@@ -304,7 +302,7 @@ export function Conversation({ task, me, people, live, lang, t, load, loadMentio
       {thread !== null && thread.length === 0 && !loadError && <p className="muted">{t('convEmpty')}</p>}
       {earlier && (
         <button className="btn conv__earlier" disabled={busy} onClick={showEarlier}>
-          {t('convEarlier', hidden)}
+          {t('convEarlier', notShown)}
         </button>
       )}
       <ul className="conv__thread" aria-live="polite">
@@ -378,6 +376,6 @@ export function Conversation({ task, me, people, live, lang, t, load, loadMentio
           {t('convSendFailed')} {sendError}
         </p>
       )}
-    </section>
+    </div>
   );
 }
