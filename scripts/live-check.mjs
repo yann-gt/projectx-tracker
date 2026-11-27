@@ -7,6 +7,7 @@
 // Token: GH_TOKEN or GITHUB_TOKEN, otherwise the GitHub CLI's sign-in. It is never printed.
 import { execFileSync } from 'node:child_process';
 import * as Q from '../src/github/queries.ts';
+import * as L from './lib/queries.mjs';
 import { REQUEST_LABEL } from '../src/requests.ts';
 import { endInstant, isGoogleMeet, MEETING_LABEL, meetLinkFrom, parseMeeting, SETTINGS_EXPRESSION, SETTINGS_PATH } from '../src/meetings.ts';
 
@@ -153,6 +154,34 @@ for (const r of nodes(head.repositories)) {
   console.log(
     `Meeting link in ${r.nameWithOwner}: ${link ? `saved in ${SETTINGS_PATH}${isGoogleMeet(link) ? ' (a Google Meet address)' : ' (not a Google Meet address)'}` : found?.settings ? `${SETTINGS_PATH} exists but holds no usable link` : `NOT SAVED (run: npm run meetings -- setup --meet-file <file>)`}`,
   );
+}
+
+// The group discussion: are discussions turned on, which categories exist, can topics and their messages be read.
+for (const r of nodes(head.repositories)) {
+  const [owner, name] = r.nameWithOwner.split('/');
+  const state = (await gql(L.FORUM_STATE, { owner, name })).repository;
+  if (!state?.hasDiscussionsEnabled) {
+    console.log(`Discussions in ${r.nameWithOwner}: OFF (run: npm run discussions -- setup)`);
+    continue;
+  }
+  const found = (await gql(Q.FORUM, { owner, name, category: null, cursor: null })).repository;
+  const cats = nodes(found?.discussionCategories);
+  const open = new Set(nodes(found?.open).map((c) => c.id));
+  const topics = nodes(found?.discussions);
+  console.log(
+    `Discussions in ${r.nameWithOwner}: on, ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}${cats.length ? ` (${cats.map((c) => c.name).join(', ')})` : ''}` +
+      `, ${cats.filter((c) => open.has(c.id)).length} open to new topics, ${found?.discussions?.totalCount ?? topics.length} topic(s)` +
+      (found?.discussions?.pageInfo?.hasNextPage ? ` (first ${topics.length} read)` : ''),
+  );
+  const most = [...topics].sort((a, b) => (b.tally?.totalCount ?? 0) - (a.tally?.totalCount ?? 0))[0];
+  if (most) {
+    const c = (await gql(Q.TOPIC_THREAD, { id: most.id, before: null })).node?.comments;
+    const under = nodes(c).reduce((n, m) => n + nodes(m.replies).length, 0);
+    console.log(
+      `Topic #${most.number}: ${c?.totalCount ?? '?'} message(s), ${nodes(c).length} read, ${under} repl${under === 1 ? 'y' : 'ies'} under them` +
+        (c?.pageInfo?.hasPreviousPage ? ', earlier ones behind "show earlier"' : ''),
+    );
+  }
 }
 
 let bad = 0;

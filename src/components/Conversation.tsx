@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { formatWhen, type Lang, type T } from '../i18n.ts';
-import { applyMention, matchPeople, mentionAt, mergePeople, splitMentions } from '../mentions.ts';
+import { mergePeople, splitMentions } from '../mentions.ts';
 import type { Comment, CommentPage, Person, Task } from '../types.ts';
 import { Avatar } from './bits.tsx';
+import { MentionBox } from './MentionBox.tsx';
 
 const REFRESH_MS = 30_000;
 
@@ -104,12 +105,6 @@ export function Conversation({ task, hidden, me, people, live, lang, t, load, lo
   const [mentionable, setMentionable] = useState<Person[]>([]);
 
   const [draft, setDraftState] = useState(() => drafts.get(task.id) ?? '');
-  const [caret, setCaret] = useState(-1);
-  const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState<number | null>(null);
-  const [active, setActive] = useState(0);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const nextCaret = useRef<number | null>(null);
   // Counts the changes made here, so an answer that left GitHub before one of them is not shown over it.
   const changes = useRef(0);
   const alive = useRef(true);
@@ -214,7 +209,6 @@ export function Conversation({ task, hidden, me, people, live, lang, t, load, lo
       setThread((shown) => [...(shown ?? []).filter((x) => x.id !== c.id), c]);
       setTotal((n) => n + 1);
       setDraft('');
-      setCaret(-1);
     } catch (e) {
       if (alive.current) setSendError(text(e));
     } finally {
@@ -229,61 +223,6 @@ export function Conversation({ task, hidden, me, people, live, lang, t, load, lo
     [mentionable, people, task.assignees, thread, me?.login],
   );
   const known = useMemo(() => new Set(candidates.map((p) => p.login.toLowerCase())), [candidates]);
-
-  const query = focused && caret >= 0 ? mentionAt(draft, caret) : null;
-  const options = useMemo(
-    () => (query && dismissed !== query.start ? matchPeople(candidates, query.text) : []),
-    [candidates, query?.start, query?.text, dismissed],
-  );
-  const open = options.length > 0;
-  const chosen = Math.min(active, options.length - 1);
-  useEffect(() => setActive(0), [query?.text]);
-  useEffect(() => {
-    if (!query) setDismissed(null);
-  }, [query]);
-
-  const sync = (el: HTMLTextAreaElement) => setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : -1);
-
-  const pick = (p: Person) => {
-    if (!query) return;
-    const next = applyMention(draft, query, p.login);
-    nextCaret.current = next.caret;
-    setDraft(next.value);
-  };
-  useLayoutEffect(() => {
-    if (nextCaret.current === null || !box.current) return;
-    box.current.focus();
-    box.current.setSelectionRange(nextCaret.current, nextCaret.current);
-    setCaret(nextCaret.current);
-    nextCaret.current = null;
-  }, [draft]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    if (open) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActive((chosen + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
-        return;
-      }
-      if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
-        e.preventDefault();
-        pick(options[chosen]);
-        return;
-      }
-      if (e.key === 'Escape') {
-        // closes the menu only, not the task panel
-        e.preventDefault();
-        e.stopPropagation();
-        setDismissed(query!.start);
-        return;
-      }
-    }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      submit();
-    }
-  };
 
   const listId = `mention-list-${task.number}`;
   const notShown = earlier ? Math.max(0, total - (thread?.length ?? 0)) : 0;
@@ -318,52 +257,15 @@ export function Conversation({ task, hidden, me, people, live, lang, t, load, lo
           submit();
         }}
       >
-        <div className="conv__field">
-          {open && (
-            <ul className="mentions" id={listId} role="listbox" aria-label={t('convMentionList')}>
-              {options.map((p, i) => (
-                <li
-                  key={p.login}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={i === chosen}
-                  className={i === chosen ? 'is-active' : undefined}
-                  // mousedown, not click: the box must keep the focus and the caret
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    pick(p);
-                  }}
-                  onMouseEnter={() => setActive(i)}
-                >
-                  <Avatar person={p} size={20} />
-                  <b>@{p.login}</b>
-                  {p.name && p.name !== p.login && <span className="muted">{p.name}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-          <textarea
-            ref={box}
-            value={draft}
-            rows={3}
-            placeholder={t('convPlaceholder')}
-            aria-label={t('convPlaceholder')}
-            aria-autocomplete="list"
-            aria-controls={open ? listId : undefined}
-            aria-activedescendant={open ? `${listId}-${chosen}` : undefined}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              sync(e.target);
-            }}
-            onSelect={(e) => sync(e.currentTarget)}
-            onKeyDown={onKeyDown}
-            onFocus={(e) => {
-              setFocused(true);
-              sync(e.currentTarget);
-            }}
-            onBlur={() => setFocused(false)}
-          />
-        </div>
+        <MentionBox
+          value={draft}
+          onChange={setDraft}
+          people={candidates}
+          listId={listId}
+          listLabel={t('convMentionList')}
+          placeholder={t('convPlaceholder')}
+          onSubmit={submit}
+        />
         <div className="conv__foot">
           <span className="muted">{t(live ? 'convHint' : 'convHintDemo')}</span>
           <button className="btn btn--primary" disabled={busy || !draft.trim()}>

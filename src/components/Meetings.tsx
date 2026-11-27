@@ -45,7 +45,8 @@ function Prose({ body }: { body: string }) {
   return <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function Dialog({ label, onClose, children, onSubmit }: { label: string; onClose: () => void; children: ReactNode; onSubmit?: () => void }) {
+/** A dialog over the page. Escape and a click outside close it; with `onSubmit` it is a form. */
+export function Dialog({ label, onClose, children, onSubmit }: { label: string; onClose: () => void; children: ReactNode; onSubmit?: () => void }) {
   const keys = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     // closes this dialog only: the task panel behind it stays open

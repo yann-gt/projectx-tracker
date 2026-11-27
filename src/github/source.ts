@@ -5,6 +5,8 @@ import type {
   DataSource,
   ExternalRef,
   FieldOption,
+  Forum,
+  ForumCategory,
   Meeting,
   MeetingList,
   NewTask,
@@ -17,7 +19,11 @@ import type {
   RepoRef,
   RequestList,
   Task,
+  Topic,
+  TopicMessage,
+  TopicPage,
 } from '../types.ts';
+import { emojiText, topicProblem, topicTitle, type TopicInput } from '../discussions.ts';
 import {
   hasMeetingLabel,
   meetingBody,
@@ -100,6 +106,35 @@ function meeting(i: Json, repo: string): Meeting {
     createdAt: i.createdAt,
     author: i.author ? person(i.author) : null,
     mine: !!i.viewerDidAuthor,
+  };
+}
+
+function topic(d: Json, repo: string): Topic {
+  return {
+    id: d.id,
+    number: d.number,
+    url: d.url,
+    repo: d.repository?.nameWithOwner ?? repo,
+    title: d.title ?? '',
+    body: d.body ?? '',
+    categoryId: d.category?.id ?? null,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt ?? d.createdAt,
+    author: d.author ? person(d.author) : null,
+    mine: !!d.viewerDidAuthor,
+    answers: d.tally?.totalCount ?? 0,
+    closed: !!d.closed,
+    locked: !!d.locked,
+  };
+}
+
+function topicMessage(c: Json): TopicMessage {
+  const replies = nodes(c.replies).map(comment);
+  return {
+    ...comment(c),
+    replies,
+    moreReplies: Math.max(0, (c.replies?.totalCount ?? replies.length) - replies.length),
+    answer: !!c.isAnswer,
   };
 }
 
@@ -346,8 +381,8 @@ export class GitHubSource implements DataSource {
   // Asked once per repository and kept: the list only changes when someone joins the team.
   private mentionable = new Map<string, Promise<Person[]>>();
 
-  loadMentionable(task: Task): Promise<Person[]> {
-    const key = task.repo;
+  loadMentionable(where: { repo: string }): Promise<Person[]> {
+    const key = where.repo;
     let list = this.mentionable.get(key);
     if (!list) {
       const [owner, name] = key.split('/');
@@ -476,6 +511,82 @@ export class GitHubSource implements DataSource {
   async setMeetingCancelled(target: Meeting, cancelled: boolean) {
     await this.gql(cancelled ? Q.CANCEL_MEETING : Q.REOPEN_ISSUE, { id: target.id });
     this.meetings.clear();
+  }
+
+  // The topics live in the first repository of the board that has discussions turned on.
+  // It is looked for once per board and remembered, so a refresh asks one question.
+  private forums = new Map<string, { repo: string; repoId: string }>();
+
+  async loadForum(project: ProjectData, categoryId: string | null = null, after: string | null = null): Promise<Forum> {
+    const known = this.forums.get(project.id);
+    const places = known ? [known.repo] : project.repos.map((r) => r.nameWithOwner);
+    for (const repo of places) {
+      const [owner, name] = repo.split('/');
+      const data: Json = await this.gql(Q.FORUM, { owner, name, category: categoryId, cursor: after });
+      const r: Json = data.repository;
+      if (!r) throw new Error(`${repo} is not visible to your GitHub account.`);
+      if (!r.hasDiscussionsEnabled) {
+        // turned off on GitHub since it was found: look again from the start next time
+        this.forums.delete(project.id);
+        continue;
+      }
+      this.forums.set(project.id, { repo, repoId: r.id });
+      const open = new Set(nodes(r.open).map((c) => c.id));
+      const categories = nodes(r.discussionCategories).map(
+        (c): ForumCategory => ({
+          id: c.id,
+          name: c.name ?? '',
+          emoji: emojiText(c.emojiHTML),
+          description: c.description ?? '',
+          canPost: open.has(c.id),
+        }),
+      );
+      const d: Json = r.discussions;
+      const topics = nodes(d).map((x) => topic(x, repo));
+      return {
+        ready: true,
+        repo,
+        categories,
+        topics,
+        total: d?.totalCount ?? topics.length,
+        more: d?.pageInfo?.hasNextPage ? (d.pageInfo.endCursor ?? null) : null,
+      };
+    }
+    return { ready: false, repo: null, categories: [], topics: [], total: 0, more: null };
+  }
+
+  async loadTopic(of: Topic, earlier: string | null = null): Promise<TopicPage> {
+    const data = await this.gql(Q.TOPIC_THREAD, { id: of.id, before: earlier });
+    const d: Json = data.node;
+    if (!d?.id) throw new Error('This topic can no longer be read. It may have been deleted on GitHub.');
+    const c: Json = d.comments;
+    const messages = nodes(c).map(topicMessage);
+    return {
+      topic: topic(d, of.repo),
+      messages,
+      total: c?.totalCount ?? messages.length,
+      earlier: c?.pageInfo?.hasPreviousPage ? (c.pageInfo.startCursor ?? null) : null,
+    };
+  }
+
+  async createTopic(project: ProjectData, input: TopicInput): Promise<Topic> {
+    const problem = topicProblem(input);
+    if (problem) throw new Error(`This topic cannot be posted: its ${problem} is missing or not valid.`);
+    if (!this.forums.has(project.id)) await this.loadForum(project);
+    const home = this.forums.get(project.id);
+    if (!home) throw new Error("Discussions are not turned on in this project's repositories yet.");
+    const data = await this.gql(Q.CREATE_TOPIC, {
+      repo: home.repoId,
+      category: input.categoryId,
+      title: topicTitle(input.title),
+      body: input.body.trim(),
+    });
+    return topic(data.createDiscussion.discussion, home.repo);
+  }
+
+  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<Comment> {
+    const data = await this.gql(Q.ADD_TOPIC_MESSAGE, { topic: to.id, body, replyTo });
+    return comment(data.addDiscussionComment.comment);
   }
 
   private needItem(task: Task): string {

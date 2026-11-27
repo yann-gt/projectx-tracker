@@ -128,3 +128,17 @@ export const SAVE_FILE = /* GraphQL */ `
 mutation SaveFile($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid url } }
 }`;
+
+// scripts/discussions.mjs and scripts/live-check.mjs: are discussions turned on in a repository,
+// and may this account turn them on.
+export const FORUM_STATE = /* GraphQL */ `
+query ForumState($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) { id nameWithOwner hasDiscussionsEnabled viewerPermission }
+}`;
+
+export const ENABLE_DISCUSSIONS = /* GraphQL */ `
+mutation EnableDiscussions($repo: ID!) {
+  updateRepository(input: { repositoryId: $repo, hasDiscussionsEnabled: true }) {
+    repository { id hasDiscussionsEnabled }
+  }
+}`;

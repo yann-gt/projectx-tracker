@@ -1,3 +1,4 @@
+import type { TopicInput } from './discussions.ts';
 import type { MeetingInput } from './meetings.ts';
 
 export type StatusCat = 'todo' | 'doing' | 'blocked' | 'done';
@@ -155,6 +156,62 @@ export interface MeetingList {
   meetings: Meeting[];
 }
 
+/** A category of the group discussion: one of the repository's GitHub Discussions categories. */
+export interface ForumCategory {
+  id: string;
+  name: string;
+  emoji: string; // the character alone, '' when the category has a custom picture
+  description: string;
+  canPost: boolean; // the signed-in person can start a topic in it
+}
+
+/** A topic of the group discussion. On GitHub it is a Discussion. */
+export interface Topic {
+  id: string;
+  number: number;
+  url: string;
+  repo: string; // owner/name
+  title: string;
+  body: string;
+  categoryId: string | null;
+  createdAt: string;
+  updatedAt: string; // the latest activity, the order topics are listed in
+  author: Person | null;
+  mine: boolean;
+  answers: number; // messages written directly on the topic; replies under them are not counted
+  closed: boolean;
+  locked: boolean; // closed to new messages on GitHub
+}
+
+/** A message on a topic, with the replies written under it. */
+export interface TopicMessage extends Comment {
+  replies: Comment[];
+  moreReplies: number; // replies that exist on GitHub beyond the ones read
+  answer: boolean; // marked as the answer on GitHub, in a question-and-answer category
+}
+
+/** One page of a topic's messages, oldest first, with the topic as it is now. */
+export interface TopicPage {
+  topic: Topic;
+  messages: TopicMessage[];
+  total: number; // every message written directly on the topic, loaded or not
+  earlier: string | null; // cursor for the messages before this page, null when there are none
+}
+
+/**
+ * The group discussion of a project. `ready` is false while none of the project's
+ * repositories has discussions turned on. `topics` is one page, latest activity first;
+ * `more` is the cursor for the next page, null when there is none.
+ */
+export interface Forum {
+  ready: boolean;
+  repo: string | null; // owner/name of the repository the topics live in
+  categories: ForumCategory[];
+  topics: Topic[];
+  total: number; // every topic of the category asked for, loaded or not
+  more: string | null;
+}
+
 export interface Commit {
   oid: string;
   message: string;
@@ -197,8 +254,8 @@ export interface DataSource {
   loadRepo(repo: RepoRef): Promise<RepoActivity>;
   /** The latest messages of a task, or the page before `earlier`. */
   loadComments(task: Task, earlier?: string | null): Promise<CommentPage>;
-  /** The people who can be @mentioned on a task. */
-  loadMentionable(task: Task): Promise<Person[]>;
+  /** The people who can be @mentioned in a repository: on a task, or on a topic of the discussion. */
+  loadMentionable(where: { repo: string }): Promise<Person[]>;
   /** The requests to Claude in the task's repository, for every task. `fresh` skips the short-lived copy kept in memory. */
   loadRequests(task: Task, fresh?: boolean): Promise<RequestList>;
   createRequest(task: Task, text: string): Promise<ClaudeRequest>;
@@ -208,6 +265,13 @@ export interface DataSource {
   updateMeeting(meeting: Meeting, input: MeetingInput): Promise<Meeting>;
   /** Cancelled meetings stay on the calendar, struck through, and can be put back. */
   setMeetingCancelled(meeting: Meeting, cancelled: boolean): Promise<void>;
+  /** The group discussion: its categories and one page of topics, of one category or of all, after `after`. */
+  loadForum(project: ProjectData, categoryId?: string | null, after?: string | null): Promise<Forum>;
+  /** A topic's latest messages, or the page before `earlier`. */
+  loadTopic(topic: Topic, earlier?: string | null): Promise<TopicPage>;
+  createTopic(project: ProjectData, input: TopicInput): Promise<Topic>;
+  /** A message on a topic, or a reply under the message `replyTo`. */
+  addTopicMessage(topic: Topic, body: string, replyTo?: string | null): Promise<Comment>;
   setStatus(project: ProjectData, task: Task, optionId: string): Promise<void>;
   setDate(project: ProjectData, task: Task, which: 'start' | 'due', date: string | null): Promise<void>;
   setOpen(task: Task, open: boolean): Promise<void>;

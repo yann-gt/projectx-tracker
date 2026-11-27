@@ -3,6 +3,8 @@ import type {
   Comment,
   CommentPage,
   DataSource,
+  Forum,
+  ForumCategory,
   Meeting,
   MeetingList,
   NewTask,
@@ -13,7 +15,11 @@ import type {
   RepoRef,
   RequestList,
   Task,
+  Topic,
+  TopicMessage,
+  TopicPage,
 } from './types.ts';
+import { topicProblem, topicTitle, type TopicInput } from './discussions.ts';
 import { meetingProblem, type MeetingInput } from './meetings.ts';
 
 interface PlanTask {
@@ -39,6 +45,13 @@ interface Plan {
 
 const REPO: RepoRef = { id: 'demo-repo', nameWithOwner: 'demo/umbrella', url: '' };
 const ME: Person = { id: 'demo-me', login: 'demo', name: 'Demo' };
+// The demo's discussion starts empty, with the kind of categories a team would set on GitHub.
+const CATEGORIES: ForumCategory[] = [
+  { id: 'cat-general', name: 'Général', emoji: '💬', description: '', canPost: true },
+  { id: 'cat-ideas', name: 'Idées', emoji: '💡', description: '', canPost: true },
+  { id: 'cat-goals', name: 'Objectifs à long terme', emoji: '🎯', description: '', canPost: true },
+  { id: 'cat-meetings', name: 'Réunions', emoji: '📅', description: '', canPost: true },
+];
 
 /** The Umbrella plan, read from the bundled JSON. Changes live in memory only. */
 export class DemoSource implements DataSource {
@@ -48,6 +61,8 @@ export class DemoSource implements DataSource {
   private talk = new Map<string, Comment[]>();
   private asked: ClaudeRequest[] = [];
   private met: Meeting[] = [];
+  private topics: Topic[] = [];
+  private said = new Map<string, TopicMessage[]>();
 
   private async load(): Promise<Plan> {
     if (!this.plan) {
@@ -196,6 +211,56 @@ export class DemoSource implements DataSource {
 
   async setMeetingCancelled(target: Meeting, cancelled: boolean) {
     this.met = this.met.map((m) => (m.id === target.id ? { ...m, cancelled } : m));
+  }
+
+  async loadForum(_project: ProjectData, categoryId: string | null = null): Promise<Forum> {
+    const topics = this.topics
+      .filter((x) => !categoryId || x.categoryId === categoryId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return { ready: true, repo: REPO.nameWithOwner, categories: CATEGORIES, topics, total: topics.length, more: null };
+  }
+
+  async loadTopic(of: Topic): Promise<TopicPage> {
+    const messages = [...(this.said.get(of.id) ?? [])];
+    return { topic: this.topics.find((x) => x.id === of.id) ?? of, messages, total: messages.length, earlier: null };
+  }
+
+  async createTopic(_project: ProjectData, input: TopicInput): Promise<Topic> {
+    if (topicProblem(input)) throw new Error('This topic needs a category, a title and a text.');
+    const n = this.next++;
+    const now = new Date().toISOString();
+    const made: Topic = {
+      id: `d${n}`,
+      number: n,
+      url: '',
+      repo: REPO.nameWithOwner,
+      title: topicTitle(input.title),
+      body: input.body.trim(),
+      categoryId: input.categoryId,
+      createdAt: now,
+      updatedAt: now,
+      author: ME,
+      mine: true,
+      answers: 0,
+      closed: false,
+      locked: false,
+    };
+    this.topics = [made, ...this.topics];
+    return made;
+  }
+
+  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<Comment> {
+    const now = new Date().toISOString();
+    const c: Comment = { id: `dc${this.next++}`, body, createdAt: now, url: '', author: ME, mine: true };
+    const thread = this.said.get(to.id) ?? [];
+    this.said.set(
+      to.id,
+      replyTo
+        ? thread.map((m) => (m.id === replyTo ? { ...m, replies: [...m.replies, c] } : m))
+        : [...thread, { ...c, replies: [], moreReplies: 0, answer: false }],
+    );
+    this.topics = this.topics.map((x) => (x.id === to.id ? { ...x, updatedAt: now, answers: x.answers + (replyTo ? 0 : 1) } : x));
+    return c;
   }
 
   async setStatus() {}

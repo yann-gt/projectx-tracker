@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar } from './components/Calendar.tsx';
 import { Detail, type DetailActions } from './components/Detail.tsx';
+import { Discussion } from './components/Discussion.tsx';
 import { LangSwitch, Login, ThemeSwitch } from './components/Login.tsx';
 import { MapView } from './components/MapView.tsx';
 import { NewTaskDialog } from './components/NewTask.tsx';
@@ -27,11 +28,13 @@ type RepoResult = RepoActivity | { error: string; name: string };
 
 const LAST_PROJECT = 'pxh.project';
 const LAST_VIEW = 'pxh.view';
-type View = 'map' | 'calendar';
+const VIEWS = ['map', 'calendar', 'discussion'] as const;
+type View = (typeof VIEWS)[number];
 
 function initialView(): View {
   try {
-    return localStorage.getItem(LAST_VIEW) === 'calendar' ? 'calendar' : 'map';
+    const saved = localStorage.getItem(LAST_VIEW);
+    return VIEWS.find((v) => v === saved) ?? 'map';
   } catch {
     return 'map';
   }
@@ -60,7 +63,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [view, setViewState] = useState<View>(initialView);
-  // goes up each time the board is read from GitHub, so the calendar reads its meetings again too
+  // goes up each time the board is read from GitHub, so the calendar and the discussion read theirs again too
   const [stamp, setStamp] = useState(0);
   const projectRef = useRef<ProjectData | null>(null);
   projectRef.current = project;
@@ -211,6 +214,13 @@ export function App() {
     project?.tasks.forEach((x) => x.assignees.forEach((a) => m.set(a.id, a)));
     return [...m.values()].sort((a, b) => a.login.localeCompare(b.login));
   }, [project]);
+
+  // everyone the page knows for this board: the owners of its tasks and the people who can own one
+  const everyone = useMemo(() => {
+    const m = new Map<string, Person>(people.map((x) => [x.login.toLowerCase(), x]));
+    repos?.forEach((r) => 'people' in r && r.people.forEach((x) => m.has(x.login.toLowerCase()) || m.set(x.login.toLowerCase(), x)));
+    return [...m.values()];
+  }, [people, repos]);
 
   const matches = useCallback(
     (x: Task) =>
@@ -404,7 +414,7 @@ export function App() {
         )}
         {project && (
           <div className="lang views" role="group" aria-label={t('viewSwitch')}>
-            {(['map', 'calendar'] as const).map((v) => (
+            {VIEWS.map((v) => (
               <button key={v} className={view === v ? 'is-on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
                 {t(v)}
               </button>
@@ -430,7 +440,7 @@ export function App() {
       {error && <div className="banner banner--bad">{error}</div>}
 
       {project && info ? (
-        <div className="work">
+        <div className={view === 'discussion' ? 'work work--talk' : 'work'}>
           <Rail
             project={project}
             info={info}
@@ -449,7 +459,23 @@ export function App() {
             setShowCritical={setShowCritical}
             select={setSelectedId}
           />
-          {view === 'calendar' ? (
+          {view === 'discussion' ? (
+            <Discussion
+              key={project.id}
+              project={project}
+              me={me}
+              people={everyone}
+              demo={demo}
+              lang={lang}
+              t={t}
+              stamp={stamp}
+              load={(categoryId, after) => source.loadForum(project, categoryId, after)}
+              loadTopic={(topic, earlier) => source.loadTopic(topic, earlier)}
+              loadMentionable={(where) => source.loadMentionable(where)}
+              create={(input) => source.createTopic(project, input)}
+              send={(topic, body, replyTo) => source.addTopicMessage(topic, body, replyTo)}
+            />
+          ) : view === 'calendar' ? (
             <Calendar
               key={project.id}
               project={project}

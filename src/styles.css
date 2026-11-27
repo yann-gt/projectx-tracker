@@ -1746,6 +1746,277 @@ select.wide {
   min-width: 0;
 }
 
+/* ---------- group discussion ---------- */
+.forum {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  overflow: hidden;
+  container: forum / inline-size;
+}
+.forum__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px 10px;
+}
+.forum__bar h2 {
+  font-size: 22px;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.forum__cats {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.forum__note {
+  margin: 0 16px 10px;
+}
+.forum__panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(250px, 340px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.forum__list {
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-m);
+  padding: 6px;
+}
+.forum__list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.forum__list > .muted {
+  margin: 10px;
+}
+.forum__more {
+  margin: 8px 4px 4px;
+}
+.forum__pick {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  margin: 0;
+  padding: 40px;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--r-m);
+}
+.topic {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  align-items: start;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--r-s);
+  padding: 9px 10px;
+  cursor: pointer;
+}
+.topic:hover {
+  background: var(--surface-2);
+}
+.topic.is-on {
+  background: var(--surface-2);
+  border-left-color: var(--mango);
+}
+.topic__title {
+  font-family: var(--display);
+  font-weight: 650;
+  font-size: 15.5px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.topic__meta {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.topic__cat,
+.thread__cat {
+  display: inline-flex;
+  gap: 5px;
+  color: var(--ink-2);
+}
+.topic__n {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  min-width: 28px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.topic:hover .topic__n,
+.topic.is-on .topic__n {
+  background: var(--surface);
+}
+.thread {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-m);
+  overflow: hidden;
+}
+.thread__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1.5px solid var(--line);
+}
+.thread__back {
+  display: none;
+}
+.thread__cat {
+  font-size: 13.5px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 10px;
+}
+.thread__tag {
+  font-family: var(--body);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1.5px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.thread__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+}
+.thread__body > h2 {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.thread__first {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  margin-bottom: 14px;
+}
+.thread__none {
+  margin: 0;
+}
+.thread__replies {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.thread__replies .msg {
+  background: var(--surface);
+}
+.thread__under {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 13.5px;
+}
+.thread__under a {
+  margin-right: auto;
+}
+.thread__msgs > .msg.is-target {
+  box-shadow: inset 0 0 0 1.5px var(--mango);
+}
+.thread__to {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+  background: var(--banner-bg);
+  border: 1.5px solid var(--banner-line);
+  border-radius: var(--r-s);
+  padding: 4px 10px;
+}
+.thread__write {
+  border-top: 1.5px solid var(--line);
+  padding: 10px 18px 12px;
+}
+.thread__write .conv__box {
+  margin-top: 0;
+}
+.thread__write .problem {
+  margin: 8px 0 0;
+}
+.thread__locked {
+  margin: 0;
+}
+.dialog__field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.dialog__field textarea {
+  color: var(--ink);
+  font-size: 15px;
+  min-height: 9em;
+}
+/* when the discussion has little room (a phone, or the task panel open beside it): one pane at a time */
+@container forum (max-width: 720px) {
+  .forum__panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .forum.has-open .forum__list,
+  .forum.has-open .forum__cats,
+  .forum__pick,
+  .thread__close {
+    display: none;
+  }
+  .thread__back {
+    display: inline-flex;
+  }
+  /* the box to write in follows the messages instead of staying at the bottom */
+  .thread {
+    overflow-y: auto;
+  }
+  .thread__body {
+    flex: none;
+    overflow: visible;
+  }
+}
+
 /* ---------- small screens ---------- */
 @media (max-width: 1100px) {
   .has-detail .work {
@@ -1771,6 +2042,14 @@ select.wide {
     order: 2;
     border-right: 0;
     border-top: 1.5px solid var(--line);
+  }
+  /* the discussion takes the whole screen: the plan is one tap away, under Map */
+  .work.work--talk,
+  .has-detail .work.work--talk {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .work--talk .rail {
+    display: none;
   }
   .legend,
   .react-flow__minimap {

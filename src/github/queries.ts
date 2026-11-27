@@ -269,3 +269,62 @@ export const CANCEL_MEETING = /* GraphQL */ `
 mutation CancelMeeting($id: ID!) {
   closeIssue(input: { issueId: $id, stateReason: NOT_PLANNED }) { issue { id state stateReason } }
 }`;
+
+// ----- group discussion -----
+// A topic is a GitHub Discussion of the project's repository. Its comments are the messages;
+// a comment's replies sit under it.
+const TOPIC = `
+  id number title url body createdAt updatedAt closed locked viewerDidAuthor
+  repository { nameWithOwner }
+  category { id }
+  author { login avatarUrl ... on User { name } }
+  tally: comments { totalCount }`;
+
+// Whether discussions are turned on, their categories (and the ones the signed-in person can
+// start a topic in), and one page of topics, latest activity first, of one category or of all.
+export const FORUM = /* GraphQL */ `
+query Forum($owner: String!, $name: String!, $category: ID, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    id nameWithOwner hasDiscussionsEnabled
+    discussionCategories(first: 25) { nodes { id name emojiHTML description } }
+    open: discussionCategories(first: 25, filterByAssignable: true) { nodes { id } }
+    discussions(first: 25, after: $cursor, categoryId: $category, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes { ${TOPIC} }
+    }
+  }
+}`;
+
+// One topic: itself, and its latest messages or the page before $before, each with its replies.
+export const TOPIC_THREAD = /* GraphQL */ `
+query TopicThread($id: ID!, $before: String) {
+  node(id: $id) {
+    ... on Discussion {
+      ${TOPIC}
+      comments(last: 30, before: $before) {
+        totalCount
+        pageInfo { hasPreviousPage startCursor }
+        nodes {
+          ${COMMENT} isAnswer
+          replies(first: 50) { totalCount nodes { ${COMMENT} } }
+        }
+      }
+    }
+  }
+}`;
+
+export const CREATE_TOPIC = /* GraphQL */ `
+mutation CreateTopic($repo: ID!, $category: ID!, $title: String!, $body: String!) {
+  createDiscussion(input: { repositoryId: $repo, categoryId: $category, title: $title, body: $body }) {
+    discussion { ${TOPIC} }
+  }
+}`;
+
+// A message on a topic, or with $replyTo a reply under one of its messages.
+export const ADD_TOPIC_MESSAGE = /* GraphQL */ `
+mutation AddTopicMessage($topic: ID!, $body: String!, $replyTo: ID) {
+  addDiscussionComment(input: { discussionId: $topic, body: $body, replyToId: $replyTo }) {
+    comment { ${COMMENT} }
+  }
+}`;

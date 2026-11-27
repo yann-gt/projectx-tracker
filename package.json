@@ -10,6 +10,7 @@
     "live-check": "node scripts/live-check.mjs",
     "requests": "node scripts/claude-requests.mjs",
     "meetings": "node scripts/meetings.mjs",
+    "discussions": "node scripts/discussions.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check:graphql": "node scripts/check-graphql.mjs",

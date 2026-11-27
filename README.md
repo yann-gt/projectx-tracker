@@ -4,7 +4,8 @@ A web page that shows a GitHub Project as a map of tasks in working order: what 
 finish before what, which tasks are free to start, and which ones hold up the most
 work. From the same page you change status, owners, dates and links, talk about a task
 and @mention teammates, leave requests for Claude, see every date on a calendar and
-schedule meetings, create tasks and branches, and see pull requests and checks.
+schedule meetings, talk things over as a group in a discussion area, create tasks and
+branches, and see pull requests and checks.
 Everything is stored in GitHub; the page has no database of its own.
 
 The interface is in French and English (switch at the top right).
@@ -33,8 +34,9 @@ trust, and stop the server (Ctrl+C) when you are done.
 
 `npm run live-check` reads the board the way the page does and prints what it finds:
 tasks, links, fields, counts by status and phase, who can be mentioned, whether a
-task's conversation can be read, whether requests to Claude are set up, and whether
-meetings are set up and the meeting link is saved (the link itself is never printed).
+task's conversation can be read, whether requests to Claude are set up, whether
+meetings are set up and the meeting link is saved (the link itself is never printed),
+and whether the group discussion is turned on, with its categories and topics.
 
 ## How it maps to GitHub
 
@@ -50,6 +52,7 @@ meetings are set up and the meeting link is saved (the link itself is never prin
 | Request to Claude on a task | An issue of its own with the label `demande-claude`, naming its task, never added to the board. Open means waiting, closed means handled; its comments are the answers |
 | Meeting on the calendar | An issue of its own with the label `reunion`, never added to the board. Its body holds the agenda, the related files and the date. Closed as "not planned" means cancelled |
 | The team's meeting link | `meetUrl` in `.tracker/settings.json`, a file in the project's own repository, read after sign-in |
+| Topic of the group discussion | A GitHub Discussion in the project's own repository, in one of its categories. Its comments are the messages, and a comment's replies sit under it |
 | Code tab | Open pull requests, checks and latest commits of the repositories linked to the board |
 
 Field names are matched loosely, in either language: `Status`/`Statut`, anything
@@ -140,7 +143,9 @@ secret off the page.
    owner approves the app once: **Settings → Third-party access → OAuth app policy**.
 
 The page asks for the scopes `repo`, `project` and `read:org`. Change `"scopes"` in
-`config.json` to `public_repo project read:org` if every repository is public.
+`config.json` to `public_repo project read:org` if every repository is public. The
+group discussion needs nothing more: `repo` covers the discussions of a private
+repository, and `public_repo` those of a public one.
 
 Pasting a personal access token is offered only when the tracker runs on your own
 computer with `npm run dev`. The published page accepts sign-in through the button only.
@@ -197,6 +202,10 @@ if their account is on the sign-in list. Without `public/demo/` the demo button 
   a meeting to see when it is, the agenda, the related files, the button to join and
   **Add to Google Calendar**. **New meeting**, or the "+" of a day, schedules one;
   **Change** and **Cancel the meeting** are on the meeting itself. See "Meetings" below.
+- **Discussion:** the third choice of the **Map / Calendar / Discussion** switch. Topics
+  the team talks over apart from any one task: project talk, ideas, long-term goals,
+  when to meet. Categories run across the top, topics are on the left with the latest
+  activity first, and the topic you open is on the right. See "Group discussion" below.
 - **Code tab:** open pull requests with checks and the task each one closes, and the
   latest commits.
 
@@ -269,6 +278,51 @@ in the last lines of the issue, and a date edited there by hand may no longer be
 (the calendar then lists the meeting apart and asks for the date again). A meeting that
 was held can be left open or closed as completed on GitHub; both stay on the calendar.
 
+## Group discussion
+
+The Discussion view shows the GitHub Discussions of the project's repository as a small
+forum. Everyone who can open the board reads and writes there, and nothing is stored
+anywhere but GitHub.
+
+- **Categories** are GitHub's own, shown as chips across the top; **All** shows every
+  topic. A category where only maintainers start topics (GitHub's "Announcements") is
+  shown, and left out of the choices when someone else starts a topic.
+- **Topics** are listed with the latest activity first, 25 at a time (**Show more
+  topics** brings the rest), each with its category, who started it and how many
+  messages it has. **New topic** asks for a category, a title and a text.
+- **An open topic** shows what was written to start it, then its messages, oldest
+  first, the latest 30 to begin with. **Reply** under a message answers that message:
+  the reply sits under it, as on GitHub. The box at the bottom has the same `@` menu
+  as the task conversation, and Ctrl+Enter sends.
+- The list and the open topic pick up other people's topics and messages by themselves
+  about every half minute while the page is in view. It is a forum, not a live chat.
+- GitHub sends the notifications: to the people who follow the repository's
+  discussions when a topic starts, to the people who took part in a topic or follow it
+  when a message is added, and to anyone mentioned. Each person sets how they are told
+  (e-mail or GitHub's own inbox) in their GitHub settings.
+- A topic that is locked on GitHub can be read and not written on.
+
+Turn it on once, from the tracker folder with the GitHub CLI signed in:
+
+```bash
+npm run discussions -- setup     # turns GitHub Discussions on in the project's repository
+```
+
+- It changes one repository setting, and only an account that administers the
+  repository can. If discussions are already on, it changes nothing. Either way it
+  lists the categories it finds.
+- Until then the Discussion view says that the discussion is not turned on.
+- GitHub creates its usual categories (Announcements, General, Ideas, Polls, Q&A, Show
+  and tell). To rename them, add some or remove some, open the repository's
+  **Discussions** tab on GitHub and use the pencil beside **Categories**; GitHub has no
+  other way to change them. The tracker shows whichever exist, with their emoji.
+- With several repositories on a board, the topics live in the first one that has
+  discussions on (`--repo owner/name` to choose which one `setup` turns on).
+
+Done on GitHub, from the topic's or the message's link: editing or deleting a message
+or a topic, closing, locking or moving a topic, reactions, polls, and marking an answer
+in a question-and-answer category (the tracker shows which message was marked).
+
 ## Another project
 
 Either create a board in GitHub Projects and add issues by hand (the tracker picks up
@@ -281,7 +335,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, and the calendar's dates across time zones
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, the calendar's dates across time zones, and how the discussion lays a refreshed page over what is shown
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```
@@ -291,7 +345,10 @@ npm run build          # type check and production build
 - Merging or reviewing pull requests from the page (it links out to GitHub).
 - Sub-issues and draft items: drafts on a board are counted but not mapped.
 - Live updates: use **Refresh** to pick up changes made by someone else, meetings
-  included. Only the conversation on the open task refreshes by itself.
+  included. Only the conversation on the open task and the group discussion refresh
+  by themselves.
+- In the group discussion: polls, reactions, searching, and a count of unread topics.
+  Instant chat stays outside the tracker.
 - Meetings that repeat, invitations and reminders: each meeting is scheduled once, and
   each person adds it to their own calendar with **Add to Google Calendar**.
 - Editing or deleting a message, and reactions: done on GitHub, from the message's link.
