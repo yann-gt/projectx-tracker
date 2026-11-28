@@ -40,6 +40,15 @@ query Projects {
   }
 }`;
 
+/** The team's board named in config.json, which a collaborator does not own and so does not get from PROJECTS. */
+export const DEFAULT_PROJECT = /* GraphQL */ `
+query DefaultProject($owner: String!, $number: Int!) {
+  repositoryOwner(login: $owner) {
+    ... on User { projectV2(number: $number) { ${PROJECT_REF} } }
+    ... on Organization { projectV2(number: $number) { ${PROJECT_REF} } }
+  }
+}`;
+
 export const PROJECT = /* GraphQL */ `
 query Project($id: ID!, $cursor: String) {
   node(id: $id) {

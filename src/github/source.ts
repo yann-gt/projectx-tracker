@@ -291,6 +291,17 @@ export class GitHubSource implements DataSource {
     };
     nodes(viewer.projectsV2).forEach(add);
     nodes(viewer.organizations).forEach((o) => nodes(o.projectsV2).forEach(add));
+    // A board shared with this account is not in the lists above; config.json can name the team's board.
+    const d = this.config.defaultProject;
+    if (d?.owner && d.number > 0) {
+      try {
+        const data = await this.gql(Q.DEFAULT_PROJECT, { owner: d.owner, number: d.number });
+        add(data?.repositoryOwner?.projectV2);
+      } catch (e) {
+        if (e instanceof SignedOutError) throw e;
+        console.warn('[tracker] the team board named in config.json could not be read:', e);
+      }
+    }
     return [...seen.values()];
   }
 

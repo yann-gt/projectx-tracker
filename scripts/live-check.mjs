@@ -48,6 +48,16 @@ const listed = (await gql(Q.PROJECTS)).viewer;
 const projects = [...nodes(listed.projectsV2), ...nodes(listed.organizations).flatMap((o) => nodes(o.projectsV2))]
   .filter((p, i, all) => !p.closed && all.findIndex((x) => x.id === p.id) === i);
 console.log(`Boards this account can open: ${projects.map((p) => `${p.owner?.login} / ${p.title}`).join('; ') || '(none)'}`);
+{
+  // The team's board named in public/config.json, read the way the page reads it for a collaborator.
+  const { readFileSync } = await import('node:fs');
+  const d = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url), 'utf8')).defaultProject;
+  if (!d?.owner || !(d.number > 0)) console.log('Team board in config.json: not set');
+  else {
+    const p = (await gql(Q.DEFAULT_PROJECT, { owner: d.owner, number: d.number }))?.repositoryOwner?.projectV2;
+    console.log(`Team board in config.json: ${p ? `${p.owner?.login} / ${p.title}` : `${d.owner} #${d.number} not visible to this account`}`);
+  }
+}
 const wanted = args.title ?? 'Projet Umbrella';
 const ref = projects.find((p) => p.title === wanted);
 if (!ref) {
