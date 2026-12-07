@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar } from './components/Calendar.tsx';
 import { Detail, type DetailActions } from './components/Detail.tsx';
-import { Discussion } from './components/Discussion.tsx';
+import { Discussion, type KnownTopic, type TaskPreset } from './components/Discussion.tsx';
 import { LangSwitch, Login, ThemeSwitch } from './components/Login.tsx';
 import { MapView } from './components/MapView.tsx';
 import { NewTaskDialog } from './components/NewTask.tsx';
 import { Rail, type Filters } from './components/Rail.tsx';
 import { Avatar, phaseColor, type Theme } from './components/bits.tsx';
 import { DemoSource } from './demo.ts';
+import { markRead, mergeKnown, unreadCounts, type ReadState } from './forum.ts';
+import { loadRead, nowStamp, saveRead } from './readStore.ts';
 import {
   beginSignIn,
   completeSignIn,
@@ -27,6 +29,8 @@ import type { DataSource, NewTask, Person, ProjectData, ProjectRef, RepoActivity
 type RepoResult = RepoActivity | { error: string; name: string };
 
 const LAST_PROJECT = 'pxh.project';
+// The unread badge is read again this often while the page shows the map or the calendar.
+const BADGE_MS = 10 * 60_000;
 const LAST_VIEW = 'pxh.view';
 const VIEWS = ['map', 'calendar', 'discussion'] as const;
 type View = (typeof VIEWS)[number];
@@ -65,6 +69,13 @@ export function App() {
   const [view, setViewState] = useState<View>(initialView);
   // goes up each time the board is read from GitHub, so the calendar and the discussion read theirs again too
   const [stamp, setStamp] = useState(0);
+  // the discussion's topics the unread badges know, and when the signed-in person last opened each
+  const [known, setKnown] = useState<KnownTopic[]>([]);
+  const [read, setRead] = useState<ReadState | null>(null);
+  // a task being made from a message of the discussion: the new-task form starts from it
+  const [taskPreset, setTaskPreset] = useState<TaskPreset | null>(null);
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
   const projectRef = useRef<ProjectData | null>(null);
   projectRef.current = project;
 
@@ -104,6 +115,8 @@ export function App() {
   const reset = useCallback(() => {
     setSource(null);
     setMe(null);
+    setKnown([]);
+    setRead(null);
     setProjects(null);
     setProject(null);
     setRepos(null);
@@ -198,6 +211,52 @@ export function App() {
     })();
   }, [connect, github]);
 
+  // Each person's read state lives in this browser, under their login.
+  const login = me?.login ?? null;
+  useEffect(() => {
+    setRead(login ? loadRead(login) : null);
+  }, [login]);
+
+  const markTopicsRead = useCallback(
+    (topics: KnownTopic[]) => {
+      if (!login || !topics.length) return;
+      setRead((cur) => {
+        const next = markRead(cur ?? loadRead(login), topics, nowStamp());
+        saveRead(login, next);
+        return next;
+      });
+    },
+    [login],
+  );
+  const addKnown = useCallback((topics: KnownTopic[]) => setKnown((cur) => mergeKnown(cur, topics)), []);
+
+  // The unread badge: the first page of topics, read when a board opens and every ten minutes
+  // while another view is shown (the discussion view reads its own topics more often).
+  const projectId = project?.id ?? null;
+  useEffect(() => {
+    setKnown([]);
+    if (!source || !projectRef.current) return;
+    let on = true;
+    const badge = () => {
+      const p = projectRef.current;
+      if (!p) return;
+      source.loadForumBadge(p).then(
+        (b) => on && b && setKnown((cur) => mergeKnown(cur, b.topics)),
+        () => {
+          /* a missed badge is not worth a message: the next one will do */
+        },
+      );
+    };
+    badge();
+    const timer = window.setInterval(() => {
+      if (viewRef.current !== 'discussion' && document.visibilityState === 'visible') badge();
+    }, BADGE_MS);
+    return () => {
+      on = false;
+      window.clearInterval(timer);
+    };
+  }, [source, projectId]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !creating) setSelectedId(null);
@@ -208,6 +267,7 @@ export function App() {
 
   const info = useMemo(() => (project ? analyse(project.tasks) : null), [project]);
   const selected = project?.tasks.find((x) => x.id === selectedId) ?? null;
+  const unread = useMemo(() => (read ? unreadCounts(read, known).all : 0), [read, known]);
 
   const people = useMemo(() => {
     const m = new Map<string, Person>();
@@ -370,12 +430,17 @@ export function App() {
     },
   };
 
-  const createTask = async (input: NewTask) => {
+  const createTask = async (input: NewTask): Promise<Task> => {
     const p = projectRef.current!;
     const task = await source.createTask(p, input);
     setProject((cur) => cur && { ...cur, tasks: [...cur.tasks, task] });
     setSelectedId(task.id);
+    return task;
   };
+
+  // Tasks are made where the person can write: a repository of the board they may push to.
+  const canWrite = (repo: string) =>
+    demo || !!repos?.some((r) => 'repo' in r && r.canPush && r.repo.nameWithOwner.toLowerCase() === repo.toLowerCase());
 
   return (
     <div className={`app ${selected ? 'has-detail' : ''}`}>
@@ -415,7 +480,13 @@ export function App() {
         {project && (
           <div className="lang views" role="group" aria-label={t('viewSwitch')}>
             {VIEWS.map((v) => (
-              <button key={v} className={view === v ? 'is-on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
+              <button
+                key={v}
+                className={view === v ? 'is-on' : ''}
+                aria-pressed={view === v}
+                {...(v === 'discussion' && unread ? { 'data-unread': String(unread), title: t('forumUnread', unread) } : {})}
+                onClick={() => setView(v)}
+              >
                 {t(v)}
               </button>
             ))}
@@ -469,11 +540,21 @@ export function App() {
               lang={lang}
               t={t}
               stamp={stamp}
-              load={(categoryId, after) => source.loadForum(project, categoryId, after)}
+              load={(categoryId, after, answered) => source.loadForum(project, categoryId, after, answered)}
               loadTopic={(topic, earlier) => source.loadTopic(topic, earlier)}
               loadMentionable={(where) => source.loadMentionable(where)}
               create={(input) => source.createTopic(project, input)}
               send={(topic, body, replyTo) => source.addTopicMessage(topic, body, replyTo)}
+              vote={(topic, optionId) => source.votePoll(topic, optionId)}
+              react={(subject, content, on) => source.react(subject, content, on)}
+              decide={(topic, messageId, on) => source.setDecision(topic, messageId, on)}
+              search={(words) => source.searchTopics(project, words)}
+              known={known}
+              onKnown={addKnown}
+              read={read ?? { since: nowStamp(), seen: {} }}
+              markRead={markTopicsRead}
+              canWrite={canWrite}
+              makeTask={setTaskPreset}
             />
           ) : view === 'calendar' ? (
             <Calendar
@@ -536,8 +617,23 @@ export function App() {
           project={project}
           t={t}
           presetBlocker={null}
-          onCreate={createTask}
+          onCreate={async (input) => {
+            await createTask(input);
+          }}
           onClose={() => setCreating(false)}
+        />
+      )}
+      {taskPreset && project && (
+        <NewTaskDialog
+          project={project}
+          t={t}
+          presetBlocker={null}
+          preset={taskPreset}
+          onCreate={async (input) => {
+            const task = await createTask(input);
+            await taskPreset.after(task);
+          }}
+          onClose={() => setTaskPreset(null)}
         />
       )}
       {toast && (

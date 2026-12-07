@@ -141,6 +141,24 @@ secret off the page.
 
 5. If the organization restricts OAuth apps (the default for new organizations), an
    owner approves the app once: **Settings → Third-party access → OAuth app policy**.
+6. Optional, for a team with several boards (`public/config.json`):
+
+   ```json
+   {
+     "defaultProject": { "owner": "YOUR-ORG", "number": 1 },
+     "projectOwners": ["YOUR-ORG"],
+     "teamProjects": [{ "owner": "YOUR-ORG", "number": 1 }, { "owner": "YOUR-ORG", "number": 2 }]
+   }
+   ```
+
+   - `projectOwners`: the picker lists only these owners' boards from each person's own
+     lists, so their personal boards and other organizations' boards stay out. Unset,
+     every board the person can see is listed.
+   - `teamProjects`: boards read one by one, by owner and number, the way `defaultProject`
+     is. A person outside the organization does not get its boards in their own lists;
+     this is how they still see the boards they were given. A board the person cannot
+     read is left out quietly.
+   - The board last chosen is remembered in each browser.
 
 The page asks for the scopes `repo`, `project` and `read:org`. Change `"scopes"` in
 `config.json` to `public_repo project read:org` if every repository is public. The
@@ -319,9 +337,42 @@ npm run discussions -- setup     # turns GitHub Discussions on in the project's 
 - With several repositories on a board, the topics live in the first one that has
   discussions on (`--repo owner/name` to choose which one `setup` turns on).
 
+### Forum features
+
+- **Polls.** A topic with a poll shows its question, each option with its votes and a
+  bar, and the total. While the person can vote, each option is a button; after voting,
+  their choice is marked. The list marks topics that have a poll. Polls are created on
+  GitHub (its API cannot create one): **New poll** opens GitHub's form in the category
+  whose name or slug says polls (`polls`, `sondages`).
+- **Reactions.** Under what was written to start a topic, each message and each reply:
+  the reactions GitHub has, and a picker with 👍 👎 🎉 ❤️ 👀 🚀. A click toggles one's own
+  reaction: a thumb up or down is the quick yes or no to a proposal.
+- **Continue in a new topic**, on any message or reply: the new-topic form opens in the
+  same category, its text quoting the message and linking back, ending with a hidden
+  marker `<!-- tracker-branch-of: <topic>/<message id> -->`. Once it is posted, a note
+  `→ Continued in #N` (hidden marker `<!-- tracker-branch-to: N -->`) is added under the
+  message (under the message a reply sits under, since replies are one level deep). The
+  new topic shows **Branched from #N**; the message shows a link to each topic it was
+  continued in. A marker that does not match exactly is ignored.
+- **Decisions.** In a question-and-answer category (GitHub's Q&A format, made on GitHub,
+  e.g. "Décisions · Decisions"), a person GitHub allows sees **Mark as the decision** on a
+  message; GitHub's refusal is shown as it comes. **Decisions** above the list shows only
+  the topics with a decision, each with the chosen message, who chose it and when.
+- **Unread.** Each person's browser keeps when they last opened each topic. A topic that
+  moved since is bold with a dot, and the category chips and the **Discussion** switch
+  count the unread topics among those loaded. On the map or the calendar, one small
+  question re-reads the first page of topics every ten minutes, for the badge only.
+  **Mark all as read** sets every loaded topic as read. Topics that moved before a
+  person's first visit in a browser do not count as unread.
+- **Make this a task**, on any message, for people who can write on the board's
+  repository: the new-task form opens with a title and a text quoting the message and
+  linking to it. The task goes on the board as with **New task**, and a note
+  `→ Task #N` is added under the message.
+- **Search**: a box above the list searches the repository's discussions through
+  GitHub's search. The results replace the list until the box is cleared.
+
 Done on GitHub, from the topic's or the message's link: editing or deleting a message
-or a topic, closing, locking or moving a topic, reactions, polls, and marking an answer
-in a question-and-answer category (the tracker shows which message was marked).
+or a topic, closing, locking or moving a topic, and creating polls.
 
 ## Another project
 
@@ -335,7 +386,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, the calendar's dates across time zones, and how the discussion lays a refreshed page over what is shown
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, the calendar's dates across time zones, how the discussion lays a refreshed page over what is shown, the forum features (polls, reactions, branch markers, unread, search words) and which boards the picker lists
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```
@@ -347,10 +398,11 @@ npm run build          # type check and production build
 - Live updates: use **Refresh** to pick up changes made by someone else, meetings
   included. Only the conversation on the open task and the group discussion refresh
   by themselves.
-- In the group discussion: polls, reactions, searching, and a count of unread topics.
-  Instant chat stays outside the tracker.
+- In the group discussion: creating polls (done on GitHub), editing or deleting
+  messages, attachments and link previews. Instant chat and direct messages stay outside
+  the tracker.
 - Meetings that repeat, invitations and reminders: each meeting is scheduled once, and
   each person adds it to their own calendar with **Add to Google Calendar**.
-- Editing or deleting a message, and reactions: done on GitHub, from the message's link.
+- Editing or deleting a message: done on GitHub, from the message's link.
 - Dates do not drive the layout, and a task scheduled before its blocker's due date is
   not flagged.

@@ -3,9 +3,11 @@ import type {
   Comment,
   CommentPage,
   DataSource,
+  Decision,
   ExternalRef,
   FieldOption,
   Forum,
+  ForumBadge,
   ForumCategory,
   Meeting,
   MeetingList,
@@ -20,10 +22,13 @@ import type {
   RequestList,
   Task,
   Topic,
+  TopicComment,
   TopicMessage,
   TopicPage,
 } from '../types.ts';
+import { namedBoards, pickBoards, type BoardRef } from '../boards.ts';
 import { emojiText, topicProblem, topicTitle, type TopicInput } from '../discussions.ts';
+import { pollFrom, reactionsFrom, searchQuery, type ReactionCount, type ReactionKind } from '../forum.ts';
 import {
   hasMeetingLabel,
   meetingBody,
@@ -109,6 +114,11 @@ function meeting(i: Json, repo: string): Meeting {
   };
 }
 
+function decision(d: Json): Decision | null {
+  if (!d?.answer?.id) return null;
+  return { message: comment(d.answer), at: d.answerChosenAt ?? null, by: d.answerChosenBy?.login ?? null };
+}
+
 function topic(d: Json, repo: string): Topic {
   return {
     id: d.id,
@@ -125,16 +135,26 @@ function topic(d: Json, repo: string): Topic {
     answers: d.tally?.totalCount ?? 0,
     closed: !!d.closed,
     locked: !!d.locked,
+    poll: pollFrom(d.poll),
+    reactions: reactionsFrom(d.reactionGroups),
+    canReact: !!d.viewerCanReact,
+    decision: decision(d),
   };
 }
 
+function topicComment(c: Json): TopicComment {
+  return { ...comment(c), databaseId: c.databaseId ?? null, reactions: reactionsFrom(c.reactionGroups), canReact: !!c.viewerCanReact };
+}
+
 function topicMessage(c: Json): TopicMessage {
-  const replies = nodes(c.replies).map(comment);
+  const replies = nodes(c.replies).map(topicComment);
   return {
-    ...comment(c),
+    ...topicComment(c),
     replies,
     moreReplies: Math.max(0, (c.replies?.totalCount ?? replies.length) - replies.length),
     answer: !!c.isAnswer,
+    canMarkAnswer: !!c.viewerCanMarkAsAnswer,
+    canUnmarkAnswer: !!c.viewerCanUnmarkAsAnswer,
   };
 }
 
@@ -284,25 +304,23 @@ export class GitHubSource implements DataSource {
 
   async listProjects(): Promise<ProjectRef[]> {
     const { viewer } = await this.gql(Q.PROJECTS);
-    const seen = new Map<string, ProjectRef>();
-    const add = (p: Json) => {
-      if (!p || p.closed || seen.has(p.id)) return;
-      seen.set(p.id, { id: p.id, number: p.number, title: p.title, url: p.url, owner: p.owner?.login ?? '' });
-    };
-    nodes(viewer.projectsV2).forEach(add);
-    nodes(viewer.organizations).forEach((o) => nodes(o.projectsV2).forEach(add));
-    // A board shared with this account is not in the lists above; config.json can name the team's board.
-    const d = this.config.defaultProject;
-    if (d?.owner && d.number > 0) {
+    const board = (p: Json): BoardRef | null =>
+      p ? { id: p.id, number: p.number, title: p.title, url: p.url, owner: p.owner?.login ?? '', closed: !!p.closed } : null;
+    const own = [...nodes(viewer.projectsV2), ...nodes(viewer.organizations).flatMap((o) => nodes(o.projectsV2))].map(board);
+    // A board shared with this account is not in the lists above: config.json names the team's
+    // board (defaultProject) and, for a team of several boards, each of them (teamProjects).
+    // One that cannot be read is left out quietly: the person is not on that team.
+    const named: (BoardRef | null)[] = [];
+    for (const d of namedBoards(this.config)) {
       try {
         const data = await this.gql(Q.DEFAULT_PROJECT, { owner: d.owner, number: d.number });
-        add(data?.repositoryOwner?.projectV2);
+        named.push(board(data?.repositoryOwner?.projectV2));
       } catch (e) {
         if (e instanceof SignedOutError) throw e;
-        console.warn('[tracker] the team board named in config.json could not be read:', e);
+        console.warn('[tracker] a board named in config.json could not be read:', e);
       }
     }
-    return [...seen.values()];
+    return pickBoards(own, named, this.config);
   }
 
   async loadProject(ref: ProjectRef): Promise<ProjectData> {
@@ -528,12 +546,13 @@ export class GitHubSource implements DataSource {
   // It is looked for once per board and remembered, so a refresh asks one question.
   private forums = new Map<string, { repo: string; repoId: string }>();
 
-  async loadForum(project: ProjectData, categoryId: string | null = null, after: string | null = null): Promise<Forum> {
+  async loadForum(project: ProjectData, categoryId: string | null = null, after: string | null = null, answered = false): Promise<Forum> {
     const known = this.forums.get(project.id);
     const places = known ? [known.repo] : project.repos.map((r) => r.nameWithOwner);
     for (const repo of places) {
       const [owner, name] = repo.split('/');
-      const data: Json = await this.gql(Q.FORUM, { owner, name, category: categoryId, cursor: after });
+      // `answered` is only sent for the decisions: left out, GitHub lists every topic
+      const data: Json = await this.gql(Q.FORUM, { owner, name, category: categoryId, cursor: after, ...(answered ? { answered: true } : {}) });
       const r: Json = data.repository;
       if (!r) throw new Error(`${repo} is not visible to your GitHub account.`);
       if (!r.hasDiscussionsEnabled) {
@@ -547,9 +566,11 @@ export class GitHubSource implements DataSource {
         (c): ForumCategory => ({
           id: c.id,
           name: c.name ?? '',
+          slug: c.slug ?? '',
           emoji: emojiText(c.emojiHTML),
           description: c.description ?? '',
           canPost: open.has(c.id),
+          answerable: !!c.isAnswerable,
         }),
       );
       const d: Json = r.discussions;
@@ -595,9 +616,50 @@ export class GitHubSource implements DataSource {
     return topic(data.createDiscussion.discussion, home.repo);
   }
 
-  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<Comment> {
+  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<TopicComment> {
     const data = await this.gql(Q.ADD_TOPIC_MESSAGE, { topic: to.id, body, replyTo });
-    return comment(data.addDiscussionComment.comment);
+    return topicComment(data.addDiscussionComment.comment);
+  }
+
+  async loadForumBadge(project: ProjectData): Promise<ForumBadge | null> {
+    const known = this.forums.get(project.id);
+    const places = known ? [known.repo] : project.repos.map((r) => r.nameWithOwner);
+    for (const repo of places) {
+      const [owner, name] = repo.split('/');
+      const r: Json = (await this.gql(Q.FORUM_BADGE, { owner, name })).repository;
+      if (!r?.hasDiscussionsEnabled) continue;
+      return { repo, topics: nodes(r.discussions).map((d) => ({ id: d.id, updatedAt: d.updatedAt, categoryId: d.category?.id ?? null })) };
+    }
+    return null;
+  }
+
+  async votePoll(_topic: Topic, optionId: string): Promise<void> {
+    const data = await this.gql(Q.VOTE_POLL, { option: optionId });
+    if (!data?.addDiscussionPollVote?.pollOption) throw new Error('GitHub did not record the vote.');
+  }
+
+  async react(subjectId: string, content: ReactionKind, on: boolean): Promise<ReactionCount[] | null> {
+    const data = await this.gql(on ? Q.ADD_REACTION : Q.REMOVE_REACTION, { subject: subjectId, content });
+    const groups = (on ? data?.addReaction : data?.removeReaction)?.reactionGroups;
+    return Array.isArray(groups) ? reactionsFrom(groups) : null;
+  }
+
+  async setDecision(_topic: Topic, messageId: string, on: boolean): Promise<Decision | null> {
+    const data = await this.gql(on ? Q.MARK_DECISION : Q.UNMARK_DECISION, { id: messageId });
+    const d = (on ? data?.markDiscussionCommentAsAnswer : data?.unmarkDiscussionCommentAsAnswer)?.discussion;
+    return decision(d);
+  }
+
+  async searchTopics(project: ProjectData, words: string): Promise<Topic[]> {
+    if (!this.forums.has(project.id)) await this.loadForum(project);
+    const home = this.forums.get(project.id);
+    if (!home) return [];
+    const query = searchQuery(home.repo, words);
+    if (!query) return [];
+    const data = await this.gql(Q.SEARCH_TOPICS, { query });
+    return nodes(data?.search)
+      .filter((d) => d.__typename === 'Discussion' && d.repository?.nameWithOwner?.toLowerCase() === home.repo.toLowerCase())
+      .map((d) => topic(d, home.repo));
   }
 
   private needItem(task: Task): string {

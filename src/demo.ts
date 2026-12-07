@@ -3,7 +3,9 @@ import type {
   Comment,
   CommentPage,
   DataSource,
+  Decision,
   Forum,
+  ForumBadge,
   ForumCategory,
   Meeting,
   MeetingList,
@@ -16,10 +18,12 @@ import type {
   RequestList,
   Task,
   Topic,
+  TopicComment,
   TopicMessage,
   TopicPage,
 } from './types.ts';
 import { topicProblem, topicTitle, type TopicInput } from './discussions.ts';
+import { toggleReaction, withVote, type ReactionCount, type ReactionKind } from './forum.ts';
 import { meetingProblem, type MeetingInput } from './meetings.ts';
 
 interface PlanTask {
@@ -47,10 +51,11 @@ const REPO: RepoRef = { id: 'demo-repo', nameWithOwner: 'demo/umbrella', url: ''
 const ME: Person = { id: 'demo-me', login: 'demo', name: 'Demo' };
 // The demo's discussion starts empty, with the kind of categories a team would set on GitHub.
 const CATEGORIES: ForumCategory[] = [
-  { id: 'cat-general', name: 'Général', emoji: '💬', description: '', canPost: true },
-  { id: 'cat-ideas', name: 'Idées', emoji: '💡', description: '', canPost: true },
-  { id: 'cat-goals', name: 'Objectifs à long terme', emoji: '🎯', description: '', canPost: true },
-  { id: 'cat-meetings', name: 'Réunions', emoji: '📅', description: '', canPost: true },
+  { id: 'cat-general', name: 'Général', slug: 'general', emoji: '💬', description: '', canPost: true, answerable: false },
+  { id: 'cat-ideas', name: 'Idées', slug: 'idees', emoji: '💡', description: '', canPost: true, answerable: false },
+  { id: 'cat-goals', name: 'Objectifs à long terme', slug: 'objectifs-a-long-terme', emoji: '🎯', description: '', canPost: true, answerable: false },
+  { id: 'cat-meetings', name: 'Réunions', slug: 'reunions', emoji: '📅', description: '', canPost: true, answerable: false },
+  { id: 'cat-decisions', name: 'Décisions', slug: 'decisions', emoji: '✅', description: '', canPost: true, answerable: true },
 ];
 
 /** The Umbrella plan, read from the bundled JSON. Changes live in memory only. */
@@ -213,11 +218,47 @@ export class DemoSource implements DataSource {
     this.met = this.met.map((m) => (m.id === target.id ? { ...m, cancelled } : m));
   }
 
-  async loadForum(_project: ProjectData, categoryId: string | null = null): Promise<Forum> {
+  async loadForum(_project: ProjectData, categoryId: string | null = null, _after: string | null = null, answered = false): Promise<Forum> {
     const topics = this.topics
-      .filter((x) => !categoryId || x.categoryId === categoryId)
+      .filter((x) => (!categoryId || x.categoryId === categoryId) && (!answered || x.decision))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return { ready: true, repo: REPO.nameWithOwner, categories: CATEGORIES, topics, total: topics.length, more: null };
+  }
+
+  async loadForumBadge(): Promise<ForumBadge> {
+    return { repo: REPO.nameWithOwner, topics: this.topics.map((x) => ({ id: x.id, updatedAt: x.updatedAt, categoryId: x.categoryId })) };
+  }
+
+  async votePoll(topic: Topic, optionId: string): Promise<void> {
+    this.topics = this.topics.map((x) => (x.id === topic.id && x.poll ? { ...x, poll: withVote(x.poll, optionId) } : x));
+  }
+
+  async react(subjectId: string, content: ReactionKind, on: boolean): Promise<ReactionCount[]> {
+    const flip = (groups: ReactionCount[]) => {
+      const mine = groups.some((g) => g.content === content && g.mine);
+      return mine === on ? groups : toggleReaction(groups, content).groups;
+    };
+    let after: ReactionCount[] = [];
+    const touch = <C extends { id: string; reactions: ReactionCount[] }>(c: C): C => (c.id === subjectId ? { ...c, reactions: (after = flip(c.reactions)) } : c);
+    this.topics = this.topics.map(touch);
+    for (const [k, list] of this.said) this.said.set(k, list.map((m) => ({ ...touch(m), replies: m.replies.map(touch) })));
+    return after;
+  }
+
+  async setDecision(topic: Topic, messageId: string, on: boolean): Promise<Decision | null> {
+    const list = (this.said.get(topic.id) ?? []).map((m) => ({ ...m, answer: on && m.id === messageId, canUnmarkAnswer: on && m.id === messageId }));
+    this.said.set(topic.id, list);
+    const chosen = list.find((m) => m.answer);
+    const decision: Decision | null = chosen ? { message: chosen, at: new Date().toISOString(), by: ME.login } : null;
+    this.topics = this.topics.map((x) => (x.id === topic.id ? { ...x, decision } : x));
+    return decision;
+  }
+
+  async searchTopics(_project: ProjectData, words: string): Promise<Topic[]> {
+    const want = words.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!want.length) return [];
+    const text = (x: Topic) => `${x.title} ${x.body} ${(this.said.get(x.id) ?? []).map((m) => m.body).join(' ')}`.toLowerCase();
+    return this.topics.filter((x) => want.every((w) => text(x).includes(w))).slice(0, 20);
   }
 
   async loadTopic(of: Topic): Promise<TopicPage> {
@@ -244,20 +285,26 @@ export class DemoSource implements DataSource {
       answers: 0,
       closed: false,
       locked: false,
+      poll: null,
+      reactions: [],
+      canReact: true,
+      decision: null,
     };
     this.topics = [made, ...this.topics];
     return made;
   }
 
-  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<Comment> {
+  async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<TopicComment> {
     const now = new Date().toISOString();
-    const c: Comment = { id: `dc${this.next++}`, body, createdAt: now, url: '', author: ME, mine: true };
+    const n = this.next++;
+    const c: TopicComment = { id: `dc${n}`, body, createdAt: now, url: '', author: ME, mine: true, databaseId: n, reactions: [], canReact: true };
     const thread = this.said.get(to.id) ?? [];
+    const answerable = CATEGORIES.some((x) => x.id === to.categoryId && x.answerable);
     this.said.set(
       to.id,
       replyTo
         ? thread.map((m) => (m.id === replyTo ? { ...m, replies: [...m.replies, c] } : m))
-        : [...thread, { ...c, replies: [], moreReplies: 0, answer: false }],
+        : [...thread, { ...c, replies: [], moreReplies: 0, answer: false, canMarkAnswer: answerable, canUnmarkAnswer: false }],
     );
     this.topics = this.topics.map((x) => (x.id === to.id ? { ...x, updatedAt: now, answers: x.answers + (replyTo ? 0 : 1) } : x));
     return c;

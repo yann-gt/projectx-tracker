@@ -12,6 +12,10 @@ export interface AppConfig {
   scopes: string;
   apiUrl: string;
   defaultProject?: { owner: string; number: number };
+  /** When set, the picker lists only the boards of these owners from the person's own lists (e.g. the organization). */
+  projectOwners?: string[];
+  /** Boards named one by one, read by owner and number: each is left out quietly when the person cannot read it. */
+  teamProjects?: { owner: string; number: number }[];
 }
 
 export interface Session {

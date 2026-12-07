@@ -282,22 +282,40 @@ mutation CancelMeeting($id: ID!) {
 // ----- group discussion -----
 // A topic is a GitHub Discussion of the project's repository. Its comments are the messages;
 // a comment's replies sit under it.
+const REACTIONS = `viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }`;
+
+// A message of a topic: as on a task, with its number on GitHub (for links to it) and its reactions.
+const TOPIC_COMMENT = `${COMMENT} databaseId ${REACTIONS}`;
+
+const POLL = `poll {
+    id question totalVoteCount viewerCanVote viewerHasVoted
+    options(first: 20) { nodes { id option totalVoteCount viewerHasVoted } }
+  }`;
+
+// The decision of a topic in a question-and-answer category: the message chosen, by whom, when.
+const DECISION = `isAnswered answerChosenAt answerChosenBy { login }
+  answer { id databaseId url body createdAt author { login avatarUrl ... on User { name } } }`;
+
 const TOPIC = `
   id number title url body createdAt updatedAt closed locked viewerDidAuthor
   repository { nameWithOwner }
   category { id }
   author { login avatarUrl ... on User { name } }
-  tally: comments { totalCount }`;
+  tally: comments { totalCount }
+  ${POLL}
+  ${REACTIONS}
+  ${DECISION}`;
 
 // Whether discussions are turned on, their categories (and the ones the signed-in person can
 // start a topic in), and one page of topics, latest activity first, of one category or of all.
+// With $answered true, only the topics that have a decision (an answer chosen).
 export const FORUM = /* GraphQL */ `
-query Forum($owner: String!, $name: String!, $category: ID, $cursor: String) {
+query Forum($owner: String!, $name: String!, $category: ID, $cursor: String, $answered: Boolean) {
   repository(owner: $owner, name: $name) {
     id nameWithOwner hasDiscussionsEnabled
-    discussionCategories(first: 25) { nodes { id name emojiHTML description } }
+    discussionCategories(first: 25) { nodes { id name slug emojiHTML description isAnswerable } }
     open: discussionCategories(first: 25, filterByAssignable: true) { nodes { id } }
-    discussions(first: 25, after: $cursor, categoryId: $category, orderBy: { field: UPDATED_AT, direction: DESC }) {
+    discussions(first: 25, after: $cursor, categoryId: $category, answered: $answered, orderBy: { field: UPDATED_AT, direction: DESC }) {
       totalCount
       pageInfo { hasNextPage endCursor }
       nodes { ${TOPIC} }
@@ -315,8 +333,8 @@ query TopicThread($id: ID!, $before: String) {
         totalCount
         pageInfo { hasPreviousPage startCursor }
         nodes {
-          ${COMMENT} isAnswer
-          replies(first: 50) { totalCount nodes { ${COMMENT} } }
+          ${TOPIC_COMMENT} isAnswer viewerCanMarkAsAnswer viewerCanUnmarkAsAnswer
+          replies(first: 50) { totalCount nodes { ${TOPIC_COMMENT} } }
         }
       }
     }
@@ -334,6 +352,64 @@ mutation CreateTopic($repo: ID!, $category: ID!, $title: String!, $body: String!
 export const ADD_TOPIC_MESSAGE = /* GraphQL */ `
 mutation AddTopicMessage($topic: ID!, $body: String!, $replyTo: ID) {
   addDiscussionComment(input: { discussionId: $topic, body: $body, replyToId: $replyTo }) {
-    comment { ${COMMENT} }
+    comment { ${TOPIC_COMMENT} }
+  }
+}`;
+
+// The first page of topics, latest activity first, read for the unread badge only: nothing else.
+export const FORUM_BADGE = /* GraphQL */ `
+query ForumBadge($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    hasDiscussionsEnabled
+    discussions(first: 25, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes { id updatedAt category { id } }
+    }
+  }
+}`;
+
+// A vote in a topic's poll. Polls themselves are created on github.com: the API has no way to.
+export const VOTE_POLL = /* GraphQL */ `
+mutation VotePoll($option: ID!) {
+  addDiscussionPollVote(input: { pollOptionId: $option }) {
+    pollOption { id totalVoteCount viewerHasVoted }
+  }
+}`;
+
+// The signed-in person's own reaction on a topic, a message or a reply, added or taken back.
+export const ADD_REACTION = /* GraphQL */ `
+mutation AddReaction($subject: ID!, $content: ReactionContent!) {
+  addReaction(input: { subjectId: $subject, content: $content }) {
+    reactionGroups { content viewerHasReacted reactors { totalCount } }
+  }
+}`;
+
+export const REMOVE_REACTION = /* GraphQL */ `
+mutation RemoveReaction($subject: ID!, $content: ReactionContent!) {
+  removeReaction(input: { subjectId: $subject, content: $content }) {
+    reactionGroups { content viewerHasReacted reactors { totalCount } }
+  }
+}`;
+
+// A message chosen as the decision of its topic (GitHub's answer, in a question-and-answer category), or no longer.
+export const MARK_DECISION = /* GraphQL */ `
+mutation MarkDecision($id: ID!) {
+  markDiscussionCommentAsAnswer(input: { id: $id }) {
+    discussion { id ${DECISION} }
+  }
+}`;
+
+export const UNMARK_DECISION = /* GraphQL */ `
+mutation UnmarkDecision($id: ID!) {
+  unmarkDiscussionCommentAsAnswer(input: { id: $id }) {
+    discussion { id ${DECISION} }
+  }
+}`;
+
+// Topics of one repository found by words. $query starts with "repo:owner/name"; nothing is stored.
+export const SEARCH_TOPICS = /* GraphQL */ `
+query SearchTopics($query: String!) {
+  search(type: DISCUSSION, query: $query, first: 20) {
+    discussionCount
+    nodes { __typename ... on Discussion { ${TOPIC} } }
   }
 }`;

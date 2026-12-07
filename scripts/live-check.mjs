@@ -10,6 +10,8 @@ import * as Q from '../src/github/queries.ts';
 import * as L from './lib/queries.mjs';
 import { REQUEST_LABEL } from '../src/requests.ts';
 import { endInstant, isGoogleMeet, MEETING_LABEL, meetLinkFrom, parseMeeting, SETTINGS_EXPRESSION, SETTINGS_PATH } from '../src/meetings.ts';
+import { namedBoards, ownerFilter, pickBoards } from '../src/boards.ts';
+import { reactionsFrom } from '../src/forum.ts';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -57,6 +59,24 @@ console.log(`Boards this account can open: ${projects.map((p) => `${p.owner?.log
     const p = (await gql(Q.DEFAULT_PROJECT, { owner: d.owner, number: d.number }))?.repositoryOwner?.projectV2;
     console.log(`Team board in config.json: ${p ? `${p.owner?.login} / ${p.title}` : `${d.owner} #${d.number} not visible to this account`}`);
   }
+}
+{
+  // The boards the picker lists with config.json's projectOwners and teamProjects, read the way the page reads them.
+  const { readFileSync } = await import('node:fs');
+  const cfg = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url), 'utf8'));
+  const board = (p) => (p ? { id: p.id, number: p.number, title: p.title, url: p.url, owner: p.owner?.login ?? '', closed: !!p.closed } : null);
+  const named = [];
+  for (const d of namedBoards(cfg)) {
+    const p = await gql(Q.DEFAULT_PROJECT, { owner: d.owner, number: d.number }).then((x) => x?.repositoryOwner?.projectV2, () => null);
+    named.push(board(p));
+  }
+  const owners = ownerFilter(cfg);
+  const shown = pickBoards(projects.map(board), named, cfg);
+  console.log(
+    `Boards the picker lists (projectOwners: ${owners ? [...owners].join(', ') : 'not set'}; teamProjects: ${Array.isArray(cfg.teamProjects) ? cfg.teamProjects.length : 'not set'}): ` +
+      `${shown.map((p) => `${p.owner} / ${p.title}`).join('; ') || '(none)'}` +
+      (named.some((p) => !p) ? ` (${named.filter((p) => !p).length} named board(s) not visible to this account, left out)` : ''),
+  );
 }
 const wanted = args.title ?? 'Projet Umbrella';
 const ref = projects.find((p) => p.title === wanted);
@@ -183,6 +203,18 @@ for (const r of nodes(head.repositories)) {
       `, ${cats.filter((c) => open.has(c.id)).length} open to new topics, ${found?.discussions?.totalCount ?? topics.length} topic(s)` +
       (found?.discussions?.pageInfo?.hasNextPage ? ` (first ${topics.length} read)` : ''),
   );
+  // The forum features: polls, reactions, decisions, the unread badge's question and search, all read only.
+  const reacted = topics.reduce((n, d) => n + reactionsFrom(d.reactionGroups).reduce((m, g) => m + g.count, 0), 0);
+  console.log(`Polls in ${r.nameWithOwner}: ${topics.filter((d) => d.poll).length} of the ${topics.length} topic(s) read have one; ${reacted} reaction(s) on their opening posts`);
+  const answered = (await gql(Q.FORUM, { owner, name, category: null, cursor: null, answered: true })).repository?.discussions;
+  console.log(
+    `Decisions in ${r.nameWithOwner}: ${answered?.totalCount ?? 0} topic(s) with an answer chosen; ` +
+      `${cats.filter((c) => c.isAnswerable).length} question-and-answer categor${cats.filter((c) => c.isAnswerable).length === 1 ? 'y' : 'ies'}`,
+  );
+  const badge = (await gql(Q.FORUM_BADGE, { owner, name })).repository;
+  console.log(`Unread badge question in ${r.nameWithOwner}: ${nodes(badge?.discussions).length} topic(s) read`);
+  const searched = (await gql(Q.SEARCH_TOPICS, { query: `repo:${r.nameWithOwner}` })).search;
+  console.log(`Search in ${r.nameWithOwner}: ${searched?.discussionCount ?? 0} discussion(s) found for the repository alone`);
   const most = [...topics].sort((a, b) => (b.tally?.totalCount ?? 0) - (a.tally?.totalCount ?? 0))[0];
   if (most) {
     const c = (await gql(Q.TOPIC_THREAD, { id: most.id, before: null })).node?.comments;

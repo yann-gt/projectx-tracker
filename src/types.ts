@@ -1,4 +1,5 @@
 import type { TopicInput } from './discussions.ts';
+import type { Poll, ReactionCount, ReactionKind } from './forum.ts';
 import type { MeetingInput } from './meetings.ts';
 
 export type StatusCat = 'todo' | 'doing' | 'blocked' | 'done';
@@ -160,9 +161,18 @@ export interface MeetingList {
 export interface ForumCategory {
   id: string;
   name: string;
+  slug: string; // its name in addresses on GitHub
   emoji: string; // the character alone, '' when the category has a custom picture
   description: string;
   canPost: boolean; // the signed-in person can start a topic in it
+  answerable: boolean; // GitHub's question-and-answer format: a message can be chosen as the decision
+}
+
+/** The decision of a topic: the message chosen as its answer on GitHub, by whom and when. */
+export interface Decision {
+  message: Comment;
+  at: string | null;
+  by: string | null; // the login of who chose it
 }
 
 /** A topic of the group discussion. On GitHub it is a Discussion. */
@@ -181,13 +191,32 @@ export interface Topic {
   answers: number; // messages written directly on the topic; replies under them are not counted
   closed: boolean;
   locked: boolean; // closed to new messages on GitHub
+  poll: Poll | null; // made on github.com; the page shows it and takes votes
+  reactions: ReactionCount[]; // on what was written to start the topic
+  canReact: boolean;
+  decision: Decision | null;
+}
+
+/** A message or a reply on a topic. */
+export interface TopicComment extends Comment {
+  databaseId: number | null; // its number on GitHub, in the message's address
+  reactions: ReactionCount[];
+  canReact: boolean;
 }
 
 /** A message on a topic, with the replies written under it. */
-export interface TopicMessage extends Comment {
-  replies: Comment[];
+export interface TopicMessage extends TopicComment {
+  replies: TopicComment[];
   moreReplies: number; // replies that exist on GitHub beyond the ones read
   answer: boolean; // marked as the answer on GitHub, in a question-and-answer category
+  canMarkAnswer: boolean; // the signed-in person may choose it as the decision
+  canUnmarkAnswer: boolean;
+}
+
+/** The first page of topics of a project, read for the unread badge only. */
+export interface ForumBadge {
+  repo: string;
+  topics: { id: string; updatedAt: string; categoryId: string | null }[];
 }
 
 /** One page of a topic's messages, oldest first, with the topic as it is now. */
@@ -265,13 +294,23 @@ export interface DataSource {
   updateMeeting(meeting: Meeting, input: MeetingInput): Promise<Meeting>;
   /** Cancelled meetings stay on the calendar, struck through, and can be put back. */
   setMeetingCancelled(meeting: Meeting, cancelled: boolean): Promise<void>;
-  /** The group discussion: its categories and one page of topics, of one category or of all, after `after`. */
-  loadForum(project: ProjectData, categoryId?: string | null, after?: string | null): Promise<Forum>;
+  /** The group discussion: its categories and one page of topics, of one category or of all, after `after`; `answered` keeps the topics with a decision. */
+  loadForum(project: ProjectData, categoryId?: string | null, after?: string | null, answered?: boolean): Promise<Forum>;
+  /** The first page of topics, for the unread badge; null when the project has no discussion. */
+  loadForumBadge(project: ProjectData): Promise<ForumBadge | null>;
   /** A topic's latest messages, or the page before `earlier`. */
   loadTopic(topic: Topic, earlier?: string | null): Promise<TopicPage>;
   createTopic(project: ProjectData, input: TopicInput): Promise<Topic>;
   /** A message on a topic, or a reply under the message `replyTo`. */
-  addTopicMessage(topic: Topic, body: string, replyTo?: string | null): Promise<Comment>;
+  addTopicMessage(topic: Topic, body: string, replyTo?: string | null): Promise<TopicComment>;
+  /** A vote for one option of a topic's poll. */
+  votePoll(topic: Topic, optionId: string): Promise<void>;
+  /** The signed-in person's own reaction on a topic, a message or a reply (by its id), added or taken back. GitHub's groups after it, when it says. */
+  react(subjectId: string, content: ReactionKind, on: boolean): Promise<ReactionCount[] | null>;
+  /** A message chosen as its topic's decision, or no longer. The topic's decision as GitHub has it after. */
+  setDecision(topic: Topic, messageId: string, on: boolean): Promise<Decision | null>;
+  /** Topics of the project's discussion found by words, at most 20. */
+  searchTopics(project: ProjectData, words: string): Promise<Topic[]>;
   setStatus(project: ProjectData, task: Task, optionId: string): Promise<void>;
   setDate(project: ProjectData, task: Task, which: 'start' | 'due', date: string | null): Promise<void>;
   setOpen(task: Task, open: boolean): Promise<void>;

@@ -6,14 +6,18 @@ interface Props {
   project: ProjectData;
   t: T;
   presetBlocker: string | null;
+  /** What the form starts with, when a task is made from something else (a message of the discussion). */
+  preset?: { title: string; body: string; repo: string | null };
   onCreate: (input: NewTask) => Promise<void>;
   onClose: () => void;
 }
 
-export function NewTaskDialog({ project, t, presetBlocker, onCreate, onClose }: Props) {
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [repoId, setRepoId] = useState(project.repos[0]?.id ?? '');
+export function NewTaskDialog({ project, t, presetBlocker, preset, onCreate, onClose }: Props) {
+  const [title, setTitle] = useState(preset?.title ?? '');
+  const [body, setBody] = useState(preset?.body ?? '');
+  const [repoId, setRepoId] = useState(
+    () => project.repos.find((r) => preset?.repo && r.nameWithOwner.toLowerCase() === preset.repo.toLowerCase())?.id ?? project.repos[0]?.id ?? '',
+  );
   const [phase, setPhase] = useState('');
   const [blockedBy, setBlockedBy] = useState<string[]>(presetBlocker ? [presetBlocker] : []);
   const [busy, setBusy] = useState(false);
