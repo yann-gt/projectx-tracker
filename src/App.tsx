@@ -545,6 +545,8 @@ export function App() {
               loadMentionable={(where) => source.loadMentionable(where)}
               create={(input) => source.createTopic(project, input)}
               send={(topic, body, replyTo) => source.addTopicMessage(topic, body, replyTo)}
+              edit={(topic, change) => source.editTopic(topic, change)}
+              editMessage={(message, body) => source.editTopicMessage(message, body)}
               vote={(topic, optionId) => source.votePoll(topic, optionId)}
               react={(subject, content, on) => source.react(subject, content, on)}
               decide={(topic, messageId, on) => source.setDecision(topic, messageId, on)}

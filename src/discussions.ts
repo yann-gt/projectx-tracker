@@ -94,3 +94,82 @@ export function startCategory<C extends { id: string; name: string; canPost: boo
   const general = open.find((c) => /^g[ée]n[ée]ral/i.test(c.name.trim()));
   return (here ?? general ?? open[0])?.id ?? '';
 }
+
+// ----- changing what was written -----
+
+// A line the page wrote itself and never shows: `<!-- tracker-…: … -->` (where a topic was
+// continued from, where a message was continued in).
+const HIDDEN_LINE = /^<!--\s*tracker-[a-z-]+:[^>]*-->$/;
+
+/**
+ * A text as its author edits it, and the hidden lines the page put at its end. The hidden
+ * lines are kept aside while the text is edited, so an edit cannot lose them by accident.
+ */
+export function splitHidden(body: string): { text: string; hidden: string } {
+  const lines = String(body ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const hidden: string[] = [];
+  while (lines.length) {
+    const last = lines[lines.length - 1].trim();
+    if (last && !HIDDEN_LINE.test(last)) break;
+    lines.pop();
+    if (last) hidden.unshift(last);
+  }
+  return { text: lines.join('\n').trim(), hidden: hidden.join('\n') };
+}
+
+/** An edited text with its hidden lines back at the end, as it is sent to GitHub. */
+export function joinHidden(text: string, hidden: string): string {
+  const shown = String(text ?? '').trim();
+  return hidden ? `${shown}\n\n${hidden}` : shown;
+}
+
+/**
+ * The text to send to GitHub for a message that was edited, or null when there is nothing
+ * to save: the text is empty, or it is what the message already says.
+ */
+export function messageEdit(before: string, text: string): string | null {
+  const was = splitHidden(before);
+  const now = String(text ?? '').trim();
+  if (!now || now === was.text) return null;
+  return joinHidden(now, was.hidden);
+}
+
+/** What an edit changes on a topic: its title, the text that starts it, or both. */
+export interface TopicEdit {
+  title?: string;
+  body?: string;
+}
+
+/** What is wrong with a topic's edited title or text, or null. GitHub wants both. */
+export function topicEditProblem(title: string, text: string): 'title' | 'body' | null {
+  const one = topicTitle(title);
+  if (!one || one.length > MAX_TITLE) return 'title';
+  if (!String(text ?? '').trim()) return 'body';
+  return null;
+}
+
+/**
+ * What to send to GitHub for a topic that was edited: only what changed. Null when nothing
+ * did, or when the title or the text is not valid.
+ */
+export function topicEdit(before: { title: string; body: string }, title: string, text: string): TopicEdit | null {
+  if (topicEditProblem(title, text)) return null;
+  const change: TopicEdit = {};
+  const one = topicTitle(title);
+  if (one !== before.title) change.title = one;
+  const body = messageEdit(before.body, text);
+  if (body !== null) change.body = body;
+  return change.title === undefined && change.body === undefined ? null : change;
+}
+
+/**
+ * A thread with one message or one reply replaced by what GitHub saved. The replies under a
+ * message, and whatever else the thread knows about it, stay as they are.
+ */
+export function withEdited<C extends { id: string }, M extends C & { replies: C[] }>(messages: M[], saved: C): M[] {
+  return messages.map((m) => {
+    if (m.id === saved.id) return { ...m, ...saved };
+    if (!m.replies.some((r) => r.id === saved.id)) return m;
+    return { ...m, replies: m.replies.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)) };
+  });
+}

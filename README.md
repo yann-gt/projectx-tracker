@@ -370,9 +370,20 @@ npm run discussions -- setup     # turns GitHub Discussions on in the project's 
   `→ Task #N` is added under the message.
 - **Search**: a box above the list searches the repository's discussions through
   GitHub's search. The results replace the list until the box is cleared.
+- **Edit**, on a message, a reply, or the text that starts a topic (there with the
+  topic's title): a box opens where the text was, holding it as it was written.
+  **Save** (or Ctrl+Enter) sends the change to GitHub; **Cancel** leaves everything as
+  it was. GitHub says who may edit what: everyone their own writing, and the people who
+  maintain the repository the others' too. **Edit** is shown only where GitHub allows
+  it, and a refusal is shown as it comes, with the typed text kept. Only what changed is
+  sent, and a text that did not change sends nothing. What was changed says *edited*,
+  with when. The hidden markers the page wrote (see **Continue in a new topic**) are
+  left out of the box and put back at the end on saving. One thing is edited at a time,
+  and the half-minute refresh does not take the text being typed. GitHub keeps the
+  earlier versions, behind *edited* on its own page.
 
-Done on GitHub, from the topic's or the message's link: editing or deleting a message
-or a topic, closing, locking or moving a topic, and creating polls.
+Done on GitHub, from the topic's or the message's link: deleting a message or a topic,
+closing, locking or moving a topic, and creating polls.
 
 ## Another project
 
@@ -386,7 +397,7 @@ workbook and the five phase documents; the dependency table is at the bottom of 
 ## Checks
 
 ```bash
-npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, the calendar's dates across time zones, how the discussion lays a refreshed page over what is shown, the forum features (polls, reactions, branch markers, unread, search words) and which boards the picker lists
+npm test               # dependency maths against a brute-force calculation (made-up plans, and the Umbrella plan when present), the @mention helpers, how a request to Claude and a meeting are written and read back, the calendar's dates across time zones, how the discussion lays a refreshed page over what is shown and what is sent when a message or a topic is edited, the forum features (polls, reactions, branch markers, unread, search words) and which boards the picker lists
 npm run check:graphql  # every query and mutation against GitHub's published schema
 npm run build          # type check and production build
 ```
@@ -398,11 +409,12 @@ npm run build          # type check and production build
 - Live updates: use **Refresh** to pick up changes made by someone else, meetings
   included. Only the conversation on the open task and the group discussion refresh
   by themselves.
-- In the group discussion: creating polls (done on GitHub), editing or deleting
-  messages, attachments and link previews. Instant chat and direct messages stay outside
+- In the group discussion: creating polls and deleting messages (both done on GitHub),
+  attachments and link previews. Instant chat and direct messages stay outside
   the tracker.
 - Meetings that repeat, invitations and reminders: each meeting is scheduled once, and
   each person adds it to their own calendar with **Add to Google Calendar**.
-- Editing or deleting a message: done on GitHub, from the message's link.
+- Editing or deleting a message of a task's conversation: done on GitHub, from the
+  message's link. (In the group discussion, messages are edited on the page.)
 - Dates do not drive the layout, and a task scheduled before its blocker's due date is
   not flagged.

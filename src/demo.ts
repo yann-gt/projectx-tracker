@@ -22,7 +22,7 @@ import type {
   TopicMessage,
   TopicPage,
 } from './types.ts';
-import { topicProblem, topicTitle, type TopicInput } from './discussions.ts';
+import { topicProblem, topicTitle, withEdited, type TopicEdit, type TopicInput } from './discussions.ts';
 import { toggleReaction, withVote, type ReactionCount, type ReactionKind } from './forum.ts';
 import { meetingProblem, type MeetingInput } from './meetings.ts';
 
@@ -288,6 +288,8 @@ export class DemoSource implements DataSource {
       poll: null,
       reactions: [],
       canReact: true,
+      canEdit: true,
+      editedAt: null,
       decision: null,
     };
     this.topics = [made, ...this.topics];
@@ -297,7 +299,7 @@ export class DemoSource implements DataSource {
   async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<TopicComment> {
     const now = new Date().toISOString();
     const n = this.next++;
-    const c: TopicComment = { id: `dc${n}`, body, createdAt: now, url: '', author: ME, mine: true, databaseId: n, reactions: [], canReact: true };
+    const c: TopicComment = { id: `dc${n}`, body, createdAt: now, url: '', author: ME, mine: true, databaseId: n, reactions: [], canReact: true, canEdit: true, editedAt: null };
     const thread = this.said.get(to.id) ?? [];
     const answerable = CATEGORIES.some((x) => x.id === to.categoryId && x.answerable);
     this.said.set(
@@ -308,6 +310,23 @@ export class DemoSource implements DataSource {
     );
     this.topics = this.topics.map((x) => (x.id === to.id ? { ...x, updatedAt: now, answers: x.answers + (replyTo ? 0 : 1) } : x));
     return c;
+  }
+
+  async editTopic(of: Topic, change: TopicEdit): Promise<Topic> {
+    const was = this.topics.find((x) => x.id === of.id) ?? of;
+    const next: Topic = {
+      ...was,
+      ...(change.title !== undefined ? { title: topicTitle(change.title) } : {}),
+      ...(change.body !== undefined ? { body: change.body, editedAt: new Date().toISOString() } : {}),
+    };
+    this.topics = this.topics.map((x) => (x.id === of.id ? next : x));
+    return next;
+  }
+
+  async editTopicMessage(message: TopicComment, body: string): Promise<TopicComment> {
+    const saved: TopicComment = { ...message, body, editedAt: new Date().toISOString() };
+    for (const [k, list] of this.said) this.said.set(k, withEdited(list, saved));
+    return saved;
   }
 
   async setStatus() {}

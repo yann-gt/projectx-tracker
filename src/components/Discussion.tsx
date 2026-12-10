@@ -1,5 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { MAX_TITLE, forumUrl, startCategory, topicProblem, withLatestPage, withLatestTopics, withMoreTopics, type TopicInput } from '../discussions.ts';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  MAX_TITLE,
+  forumUrl,
+  messageEdit,
+  splitHidden,
+  startCategory,
+  topicEdit,
+  topicEditProblem,
+  topicProblem,
+  withEdited,
+  withLatestPage,
+  withLatestTopics,
+  withMoreTopics,
+  type TopicEdit,
+  type TopicInput,
+} from '../discussions.ts';
 import {
   PICKER,
   REACTION_EMOJI,
@@ -75,6 +90,9 @@ interface Props {
   loadMentionable: (where: { repo: string }) => Promise<Person[]>;
   create: (input: TopicInput) => Promise<Topic>;
   send: (topic: Topic, body: string, replyTo: string | null) => Promise<TopicComment>;
+  /** A topic's title or opening text changed, and a message or a reply changed. GitHub says who may. */
+  edit: (topic: Topic, change: TopicEdit) => Promise<Topic>;
+  editMessage: (message: TopicComment, body: string) => Promise<TopicComment>;
   vote: (topic: Topic, optionId: string) => Promise<void>;
   react: (subjectId: string, content: ReactionKind, on: boolean) => Promise<ReactionCount[] | null>;
   decide: (topic: Topic, messageId: string, on: boolean) => Promise<Decision | null>;
@@ -102,10 +120,23 @@ function CategoryName({ c }: { c: ForumCategory }) {
   );
 }
 
+interface PostProps {
+  c: TopicComment | Topic | Decision['message'];
+  known: ReadonlySet<string>;
+  me: string | null;
+  lang: Lang;
+  t: T;
+  tag?: ReactNode;
+  /** Shown in place of the text while it is being changed. */
+  editor?: ReactNode;
+  children?: ReactNode;
+}
+
 /** Who wrote something and when, then what they wrote. */
-function Post({ c, known, me, lang, t, tag, children }: { c: TopicComment | Topic | Decision['message']; known: ReadonlySet<string>; me: string | null; lang: Lang; t: T; tag?: ReactNode; children?: ReactNode }) {
+function Post({ c, known, me, lang, t, tag, editor, children }: PostProps) {
   const body = useMemo(() => renderMessage(c.body, known, me), [c.body, known, me]);
   const when = <time dateTime={c.createdAt}>{formatWhen(c.createdAt, lang)}</time>;
+  const editedAt = 'editedAt' in c ? c.editedAt : null;
   return (
     <>
       <div className="msg__who">
@@ -113,6 +144,11 @@ function Post({ c, known, me, lang, t, tag, children }: { c: TopicComment | Topi
         <b>{c.author?.login ?? '—'}</b>
         {c.mine && <span className="msg__you">{t('convYou')}</span>}
         {tag}
+        {editedAt && (
+          <span className="msg__edited" title={`${t('forumEditedOn')} ${formatWhen(editedAt, lang)}`}>
+            {t('forumEdited')}
+          </span>
+        )}
         {c.url ? (
           <a href={c.url} target="_blank" rel="noreferrer" title={t('convOpenMessage')}>
             {when}
@@ -121,9 +157,85 @@ function Post({ c, known, me, lang, t, tag, children }: { c: TopicComment | Topi
           when
         )}
       </div>
-      <div className="prose" dangerouslySetInnerHTML={{ __html: body }} />
+      {editor ?? <div className="prose" dangerouslySetInnerHTML={{ __html: body }} />}
       {children}
     </>
+  );
+}
+
+/** What is being changed: a message or a reply by its id, or the topic itself (then with its title). */
+interface Editing {
+  id: string;
+  title: string | null; // null for a message: only a topic has a title
+  text: string;
+}
+
+interface EditorProps {
+  editing: Editing;
+  people: Person[];
+  busy: boolean;
+  problem: string | null;
+  t: T;
+  onChange: (next: Editing) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}
+
+/** The box a message, a reply or a topic is changed in, where its text was. */
+function Editor({ editing, people, busy, problem, t, onChange, onSave, onCancel }: EditorProps) {
+  const good = editing.title === null ? !!editing.text.trim() : !topicEditProblem(editing.title, editing.text);
+  const form = useRef<HTMLFormElement>(null);
+  // The box opens with the cursor at the end of the text, and in view. Done as the box
+  // appears, not a moment later, so nothing typed straight away lands in the wrong place.
+  useLayoutEffect(() => {
+    const box = form.current?.querySelector('textarea');
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(box.value.length, box.value.length);
+    form.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <form
+      ref={form}
+      className="msg__edit"
+      aria-label={t(editing.title === null ? 'forumEditMessage' : 'forumEditTopic')}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (good) onSave();
+      }}
+    >
+      {editing.title !== null && (
+        <label className="msg__edit-title">
+          {t('title')}
+          <input value={editing.title} maxLength={MAX_TITLE} required onChange={(e) => onChange({ ...editing, title: e.target.value })} />
+        </label>
+      )}
+      <MentionBox
+        value={editing.text}
+        onChange={(text) => onChange({ ...editing, text })}
+        people={people}
+        listId={`edit-mentions-${editing.id}`}
+        listLabel={t('convMentionList')}
+        placeholder={t('convPlaceholder')}
+        rows={editing.title === null ? 3 : 6}
+        onSubmit={() => {
+          if (good && !busy) onSave();
+        }}
+      />
+      {problem && (
+        <p className="problem" role="alert">
+          {t('forumEditFailed')} {problem}
+        </p>
+      )}
+      <div className="msg__edit-foot">
+        <button type="button" className="btn" disabled={busy} onClick={onCancel}>
+          {t('cancel')}
+        </button>
+        <button className="btn btn--primary" disabled={busy || !good}>
+          {t('forumEditSave')}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -222,8 +334,9 @@ function PollView({ poll, busy, t, onVote }: { poll: Poll; busy: boolean; t: T; 
   );
 }
 
-/** A message's own actions: continue it in a new topic, make it a task, choose it as the decision. */
+/** A message's own actions: change it, continue it in a new topic, make it a task, choose it as the decision. */
 interface Acts {
+  edit?: () => void;
   branch?: () => void;
   task?: () => void;
   mark?: () => void;
@@ -231,9 +344,14 @@ interface Acts {
 }
 
 function Actions({ acts, busy, t }: { acts: Acts; busy: boolean; t: T }) {
-  if (!acts.branch && !acts.task && !acts.mark && !acts.unmark) return null;
+  if (!acts.edit && !acts.branch && !acts.task && !acts.mark && !acts.unmark) return null;
   return (
     <div className="thread__acts">
+      {acts.edit && (
+        <button type="button" className="linkish" onClick={acts.edit}>
+          {t('forumEdit')}
+        </button>
+      )}
       {acts.branch && (
         <button type="button" className="linkish" onClick={acts.branch}>
           {t('forumBranch')}
@@ -270,6 +388,8 @@ interface ThreadProps {
   canWrite: boolean;
   load: (topic: Topic, earlier?: string | null) => Promise<TopicPage>;
   send: (topic: Topic, body: string, replyTo: string | null) => Promise<TopicComment>;
+  edit: (topic: Topic, change: TopicEdit) => Promise<Topic>;
+  editMessage: (message: TopicComment, body: string) => Promise<TopicComment>;
   vote: (topic: Topic, optionId: string) => Promise<void>;
   react: (subjectId: string, content: ReactionKind, on: boolean) => Promise<ReactionCount[] | null>;
   decide: (topic: Topic, messageId: string, on: boolean) => Promise<Decision | null>;
@@ -284,7 +404,7 @@ interface ThreadProps {
 }
 
 /** One topic: what was written to start it, the messages and their replies, and the box to write one. */
-function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, load, send, vote, react, decide, onBranch, onTask, openNumber, onTopic, onClose }: ThreadProps) {
+function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, load, send, edit, editMessage, vote, react, decide, onBranch, onTask, openNumber, onTopic, onClose }: ThreadProps) {
   const [messages, setMessages] = useState<TopicMessage[] | null>(null);
   const [total, setTotal] = useState(topic.answers);
   const [earlier, setEarlier] = useState<string | null>(null);
@@ -294,6 +414,11 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
   const [actError, setActError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [draft, setDraftState] = useState(() => drafts.get(topic.id) ?? '');
+  // What is being changed, if anything: one thing at a time. It is kept apart from the
+  // messages, so the refresh every half minute does not take the text being typed.
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const pane = useRef<HTMLElement>(null);
   // Counts the changes made here, so an answer that left GitHub before one of them is not shown over it.
   const changes = useRef(0);
@@ -418,6 +543,56 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
     });
   };
 
+  // ----- changing a message, a reply or the topic: GitHub says who may; its refusal is shown as it is -----
+  const startEdit = (c: { id: string; body: string }, title: string | null) => {
+    setEditError(null);
+    setEditing({ id: c.id, title, text: splitHidden(c.body).text });
+  };
+  const stopEdit = () => {
+    setEditing(null);
+    setEditError(null);
+  };
+  const saveEdit = async () => {
+    if (!editing || saving) return;
+    const about = now.current.topic;
+    const isTopic = editing.id === about.id;
+    const found = isTopic ? null : (messages ?? []).flatMap((m) => [m as TopicComment, ...m.replies]).find((c) => c.id === editing.id);
+    const change = isTopic ? topicEdit(about, editing.title ?? about.title, editing.text) : null;
+    const body = found ? messageEdit(found.body, editing.text) : null;
+    // nothing changed (or the message is gone from GitHub): there is nothing to send
+    if (isTopic ? !change : !body) {
+      stopEdit();
+      return;
+    }
+    setSaving(true);
+    setEditError(null);
+    try {
+      if (isTopic) {
+        const saved = await edit(about, change!);
+        changes.current++;
+        if (!alive.current) return;
+        onTopic(saved);
+      } else {
+        const saved = await editMessage(found!, body!);
+        changes.current++;
+        if (!alive.current) return;
+        setMessages((shown) => withEdited(shown ?? [], saved));
+        // the list shows the decision's words: they follow the message
+        const decision = now.current.topic.decision;
+        if (decision?.message.id === saved.id) onTopic({ ...now.current.topic, decision: { ...decision, message: { ...decision.message, body: saved.body } } });
+      }
+      setEditing(null);
+    } catch (e) {
+      if (alive.current) setEditError(text(e));
+    } finally {
+      if (alive.current) setSaving(false);
+    }
+  };
+  const editorFor = (id: string) =>
+    editing?.id === id ? (
+      <Editor editing={editing} people={candidates} busy={saving} problem={editError} t={t} onChange={setEditing} onSave={saveEdit} onCancel={stopEdit} />
+    ) : undefined;
+
   // ----- reactions: shown at once, put back if GitHub refuses -----
   const setReactions = (id: string, groups: ReactionCount[]) => {
     if (id === topic.id) {
@@ -496,6 +671,7 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
     if (openNumber(n)) e.preventDefault();
   };
   const actsFor = (c: TopicComment, parent: string, top: TopicMessage | null): Acts => ({
+    ...(c.canEdit ? { edit: () => startEdit(c, null) } : {}),
     ...(writable ? { branch: () => onBranch(topic, c, parent) } : {}),
     ...(writable && canWrite ? { task: () => onTask(topic, c, parent) } : {}),
     ...(top && category?.answerable && !top.answer && top.canMarkAnswer ? { mark: () => setDecision(top, true) } : {}),
@@ -526,7 +702,7 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
         </button>
       </header>
       <div className="thread__body">
-        <h2>{topic.title}</h2>
+        {editing?.id !== topic.id && <h2>{topic.title}</h2>}
         {from && (
           <p className="thread__from">
             {t('forumBranchedFrom')}{' '}
@@ -536,8 +712,9 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
           </p>
         )}
         <div className={topic.mine ? 'msg msg--mine thread__first' : 'msg thread__first'}>
-          <Post c={topic} known={known} me={meLogin} lang={lang} t={t}>
+          <Post c={topic} known={known} me={meLogin} lang={lang} t={t} editor={editorFor(topic.id)}>
             <Reactions groups={topic.reactions} canReact={topic.canReact} t={t} onToggle={(c) => toggle(topic, c)} />
+            {editing?.id !== topic.id && <Actions acts={topic.canEdit ? { edit: () => startEdit(topic, topic.title) } : {}} busy={busy} t={t} />}
           </Post>
         </div>
         {topic.poll && <PollView poll={topic.poll} busy={busy} t={t} onVote={castVote} />}
@@ -578,9 +755,9 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
             const branches = [...new Set(m.replies.map((r) => branchTo(r.body)).filter((n): n is number => n !== null))];
             return (
               <li key={m.id} className={[m.mine ? 'msg msg--mine' : 'msg', replyTo === m.id ? 'is-target' : ''].join(' ')}>
-                <Post c={m} known={known} me={meLogin} lang={lang} t={t} tag={m.answer ? <span className="request__label">{t('reqAnswer')}</span> : null}>
+                <Post c={m} known={known} me={meLogin} lang={lang} t={t} tag={m.answer ? <span className="request__label">{t('reqAnswer')}</span> : null} editor={editorFor(m.id)}>
                   <Reactions groups={m.reactions} canReact={m.canReact} t={t} onToggle={(c) => toggle(m, c)} />
-                  <Actions acts={actsFor(m, m.id, m)} busy={busy} t={t} />
+                  {editing?.id !== m.id && <Actions acts={actsFor(m, m.id, m)} busy={busy} t={t} />}
                   {branches.length > 0 && (
                     <p className="thread__branches">
                       {t('forumBranchedTo')}{' '}
@@ -598,9 +775,9 @@ function Thread({ topic, category, me, people, live, lang, t, stamp, canWrite, l
                     <ul className="thread__replies">
                       {m.replies.map((r) => (
                         <li key={r.id} className={r.mine ? 'msg msg--mine' : 'msg'}>
-                          <Post c={r} known={known} me={meLogin} lang={lang} t={t}>
+                          <Post c={r} known={known} me={meLogin} lang={lang} t={t} editor={editorFor(r.id)}>
                             <Reactions groups={r.reactions} canReact={r.canReact} t={t} onToggle={(c) => toggle(r, c)} />
-                            <Actions acts={actsFor(r, m.id, null)} busy={busy} t={t} />
+                            {editing?.id !== r.id && <Actions acts={actsFor(r, m.id, null)} busy={busy} t={t} />}
                           </Post>
                         </li>
                       ))}
@@ -1216,6 +1393,8 @@ export function Discussion(p: Props) {
               canWrite={p.canWrite(open.repo)}
               load={p.loadTopic}
               send={p.send}
+              edit={p.edit}
+              editMessage={p.editMessage}
               vote={p.vote}
               react={p.react}
               decide={p.decide}

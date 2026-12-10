@@ -1,5 +1,6 @@
 // Checks the helpers behind the group discussion: what a topic needs before it is posted,
-// how a category's emoji is read, and how a refreshed page is laid over what is shown.
+// how a category's emoji is read, how a refreshed page is laid over what is shown, and what
+// is sent when a message or a topic is changed.
 // Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,10 +8,16 @@ import {
   countMessages,
   emojiText,
   forumUrl,
+  joinHidden,
   MAX_TITLE,
+  messageEdit,
+  splitHidden,
   startCategory,
+  topicEdit,
+  topicEditProblem,
   topicProblem,
   topicTitle,
+  withEdited,
   withLatestPage,
   withLatestTopics,
   withMoreTopics,
@@ -108,4 +115,73 @@ test('a new topic starts in a category where it can be posted', () => {
   assert.equal(startCategory([cats[0], cats[1]], null), 'I'); // no "General": the first open one
   assert.equal(startCategory([cats[0]], null), ''); // nowhere to post
   assert.equal(startCategory([], null), '');
+});
+
+test('the hidden lines the page wrote are kept aside while a text is edited', () => {
+  assert.deepEqual(splitHidden('Just words.'), { text: 'Just words.', hidden: '' });
+  assert.deepEqual(splitHidden('> quoted\n\nContinued from [#12](https://example.org/d/12)\n\n<!-- tracker-branch-of: 12/3456 -->'), {
+    text: '> quoted\n\nContinued from [#12](https://example.org/d/12)',
+    hidden: '<!-- tracker-branch-of: 12/3456 -->',
+  });
+  // Windows line ends, spaces and empty lines around the hidden line
+  assert.deepEqual(splitHidden('→ Continued in #57\r\n\r\n  <!-- tracker-branch-to: 57 -->  \r\n\r\n'), { text: '→ Continued in #57', hidden: '<!-- tracker-branch-to: 57 -->' });
+  // several hidden lines stay in their order
+  assert.deepEqual(splitHidden('a\n<!-- tracker-one: 1 -->\n<!-- tracker-two: 2 -->'), { text: 'a', hidden: '<!-- tracker-one: 1 -->\n<!-- tracker-two: 2 -->' });
+  // only the page's own lines, and only at the end: anything else is the person's text
+  assert.deepEqual(splitHidden('a\n<!-- a note of mine -->'), { text: 'a\n<!-- a note of mine -->', hidden: '' });
+  assert.deepEqual(splitHidden('<!-- tracker-branch-to: 5 -->\nthen words'), { text: '<!-- tracker-branch-to: 5 -->\nthen words', hidden: '' });
+  assert.deepEqual(splitHidden(''), { text: '', hidden: '' });
+  assert.deepEqual(splitHidden(null), { text: '', hidden: '' });
+});
+
+test('an edited text gets its hidden lines back at the end', () => {
+  assert.equal(joinHidden('  New words. \n', ''), 'New words.');
+  assert.equal(joinHidden('New words.', '<!-- tracker-branch-to: 57 -->'), 'New words.\n\n<!-- tracker-branch-to: 57 -->');
+  const body = 'First.\n\nSecond.\n\n<!-- tracker-branch-of: 12/3456 -->';
+  const { text, hidden } = splitHidden(body);
+  assert.equal(joinHidden(text, hidden), body); // there and back changes nothing
+});
+
+test('a message is sent only when its text changed and is not empty', () => {
+  assert.equal(messageEdit('Old words.', 'New words.'), 'New words.');
+  assert.equal(messageEdit('Old words.', '  Old words.\n'), null); // the same text
+  assert.equal(messageEdit('Old words.', '  \n '), null); // GitHub refuses an empty message
+  assert.equal(messageEdit('Old.\n\n<!-- tracker-branch-to: 57 -->', 'New.'), 'New.\n\n<!-- tracker-branch-to: 57 -->');
+  assert.equal(messageEdit('Old.\n\n<!-- tracker-branch-to: 57 -->', 'Old.'), null);
+});
+
+test('a topic keeps a title and a text when it is edited', () => {
+  assert.equal(topicEditProblem('Goals', 'Words.'), null);
+  assert.equal(topicEditProblem(' \n ', 'Words.'), 'title');
+  assert.equal(topicEditProblem('x'.repeat(MAX_TITLE + 1), 'Words.'), 'title');
+  assert.equal(topicEditProblem('Goals', '  '), 'body');
+});
+
+test('only what changed on a topic is sent', () => {
+  const before = { title: 'Goals for 2027', body: 'Where to?\n\n<!-- tracker-branch-of: 12/3456 -->' };
+  assert.equal(topicEdit(before, 'Goals for 2027', 'Where to?'), null);
+  assert.equal(topicEdit(before, '  Goals   for\n2027 ', ' Where to? '), null); // the title on one line, the text trimmed
+  assert.deepEqual(topicEdit(before, 'Goals for 2028', 'Where to?'), { title: 'Goals for 2028' });
+  assert.deepEqual(topicEdit(before, 'Goals for 2027', 'Where to, and when?'), { body: 'Where to, and when?\n\n<!-- tracker-branch-of: 12/3456 -->' });
+  assert.deepEqual(topicEdit(before, 'Goals', 'New.'), { title: 'Goals', body: 'New.\n\n<!-- tracker-branch-of: 12/3456 -->' });
+  // not valid: nothing is sent
+  assert.equal(topicEdit(before, '', 'New.'), null);
+  assert.equal(topicEdit(before, 'Goals', ''), null);
+});
+
+test('a saved change replaces the message or the reply, and nothing else', () => {
+  const thread = [
+    { id: 'a', body: 'one', answer: true, replies: [{ id: 'a1', body: 'under one' }, { id: 'a2', body: 'also under one' }] },
+    { id: 'b', body: 'two', answer: false, replies: [] },
+  ];
+  const top = withEdited(thread, { id: 'a', body: 'ONE', editedAt: '2026-12-10T10:00:00Z' });
+  assert.deepEqual(top[0], { id: 'a', body: 'ONE', editedAt: '2026-12-10T10:00:00Z', answer: true, replies: thread[0].replies });
+  assert.equal(top[1], thread[1]); // untouched, the very same object
+  const under = withEdited(thread, { id: 'a2', body: 'changed' });
+  assert.deepEqual(under[0].replies, [{ id: 'a1', body: 'under one' }, { id: 'a2', body: 'changed' }]);
+  assert.equal(under[0].body, 'one');
+  assert.equal(under[1], thread[1]);
+  // a message that is no longer shown: the thread stays as it is
+  assert.deepEqual(withEdited(thread, { id: 'gone', body: 'x' }), thread);
+  assert.deepEqual(withEdited([], { id: 'a', body: 'x' }), []);
 });

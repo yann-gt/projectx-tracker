@@ -223,6 +223,13 @@ for (const r of nodes(head.repositories)) {
       `Topic #${most.number}: ${c?.totalCount ?? '?'} message(s), ${nodes(c).length} read, ${under} repl${under === 1 ? 'y' : 'ies'} under them` +
         (c?.pageInfo?.hasPreviousPage ? ', earlier ones behind "show earlier"' : ''),
     );
+    // Editing, read only: what GitHub says the signed-in account may change, and what was changed already.
+    const written = nodes(c).flatMap((m) => [m, ...nodes(m.replies)]);
+    console.log(
+      `Editing in ${r.nameWithOwner}: the signed-in account may edit ${topics.filter((d) => d.viewerCanUpdate).length} of the ${topics.length} topic(s) read` +
+        ` and ${written.filter((m) => m.viewerCanUpdate).length} of the ${written.length} message(s) and replies read on #${most.number}; ` +
+        `${topics.filter((d) => d.lastEditedAt).length} topic(s) and ${written.filter((m) => m.lastEditedAt).length} of those messages were edited`,
+    );
   }
 }
 

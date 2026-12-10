@@ -27,7 +27,7 @@ import type {
   TopicPage,
 } from '../types.ts';
 import { namedBoards, pickBoards, type BoardRef } from '../boards.ts';
-import { emojiText, topicProblem, topicTitle, type TopicInput } from '../discussions.ts';
+import { emojiText, topicProblem, topicTitle, type TopicEdit, type TopicInput } from '../discussions.ts';
 import { pollFrom, reactionsFrom, searchQuery, type ReactionCount, type ReactionKind } from '../forum.ts';
 import {
   hasMeetingLabel,
@@ -138,12 +138,21 @@ function topic(d: Json, repo: string): Topic {
     poll: pollFrom(d.poll),
     reactions: reactionsFrom(d.reactionGroups),
     canReact: !!d.viewerCanReact,
+    canEdit: !!d.viewerCanUpdate,
+    editedAt: d.lastEditedAt ?? null,
     decision: decision(d),
   };
 }
 
 function topicComment(c: Json): TopicComment {
-  return { ...comment(c), databaseId: c.databaseId ?? null, reactions: reactionsFrom(c.reactionGroups), canReact: !!c.viewerCanReact };
+  return {
+    ...comment(c),
+    databaseId: c.databaseId ?? null,
+    reactions: reactionsFrom(c.reactionGroups),
+    canReact: !!c.viewerCanReact,
+    canEdit: !!c.viewerCanUpdate,
+    editedAt: c.lastEditedAt ?? null,
+  };
 }
 
 function topicMessage(c: Json): TopicMessage {
@@ -619,6 +628,24 @@ export class GitHubSource implements DataSource {
   async addTopicMessage(to: Topic, body: string, replyTo: string | null = null): Promise<TopicComment> {
     const data = await this.gql(Q.ADD_TOPIC_MESSAGE, { topic: to.id, body, replyTo });
     return topicComment(data.addDiscussionComment.comment);
+  }
+
+  async editTopic(of: Topic, change: TopicEdit): Promise<Topic> {
+    // only what changes is sent: a field left out stays as it is on GitHub
+    const input: Json = { discussionId: of.id };
+    if (change.title !== undefined) input.title = topicTitle(change.title);
+    if (change.body !== undefined) input.body = change.body;
+    const data = await this.gql(Q.UPDATE_TOPIC, { input });
+    const d: Json = data?.updateDiscussion?.discussion;
+    if (!d?.id) throw new Error('GitHub did not save the change to this topic.');
+    return topic(d, of.repo);
+  }
+
+  async editTopicMessage(message: TopicComment, body: string): Promise<TopicComment> {
+    const data = await this.gql(Q.UPDATE_TOPIC_MESSAGE, { id: message.id, body });
+    const c: Json = data?.updateDiscussionComment?.comment;
+    if (!c?.id) throw new Error('GitHub did not save the change to this message.');
+    return topicComment(c);
   }
 
   async loadForumBadge(project: ProjectData): Promise<ForumBadge | null> {

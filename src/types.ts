@@ -1,4 +1,4 @@
-import type { TopicInput } from './discussions.ts';
+import type { TopicEdit, TopicInput } from './discussions.ts';
 import type { Poll, ReactionCount, ReactionKind } from './forum.ts';
 import type { MeetingInput } from './meetings.ts';
 
@@ -194,6 +194,8 @@ export interface Topic {
   poll: Poll | null; // made on github.com; the page shows it and takes votes
   reactions: ReactionCount[]; // on what was written to start the topic
   canReact: boolean;
+  canEdit: boolean; // GitHub lets the signed-in person change its title and text
+  editedAt: string | null; // when its text was last changed, null when it never was
   decision: Decision | null;
 }
 
@@ -202,6 +204,8 @@ export interface TopicComment extends Comment {
   databaseId: number | null; // its number on GitHub, in the message's address
   reactions: ReactionCount[];
   canReact: boolean;
+  canEdit: boolean; // GitHub lets the signed-in person change it
+  editedAt: string | null; // when it was last changed, null when it never was
 }
 
 /** A message on a topic, with the replies written under it. */
@@ -303,6 +307,10 @@ export interface DataSource {
   createTopic(project: ProjectData, input: TopicInput): Promise<Topic>;
   /** A message on a topic, or a reply under the message `replyTo`. */
   addTopicMessage(topic: Topic, body: string, replyTo?: string | null): Promise<TopicComment>;
+  /** A topic's title, the text that starts it, or both, changed. The topic as GitHub has it after. */
+  editTopic(topic: Topic, change: TopicEdit): Promise<Topic>;
+  /** A message or a reply of a topic with a new text. The message as GitHub has it after. */
+  editTopicMessage(message: TopicComment, body: string): Promise<TopicComment>;
   /** A vote for one option of a topic's poll. */
   votePoll(topic: Topic, optionId: string): Promise<void>;
   /** The signed-in person's own reaction on a topic, a message or a reply (by its id), added or taken back. GitHub's groups after it, when it says. */

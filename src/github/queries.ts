@@ -285,7 +285,10 @@ mutation CancelMeeting($id: ID!) {
 const REACTIONS = `viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } }`;
 
 // A message of a topic: as on a task, with its number on GitHub (for links to it) and its reactions.
-const TOPIC_COMMENT = `${COMMENT} databaseId ${REACTIONS}`;
+// Whether the signed-in person may change something written, and when it was last changed.
+const EDITABLE = `viewerCanUpdate lastEditedAt`;
+
+const TOPIC_COMMENT = `${COMMENT} databaseId ${EDITABLE} ${REACTIONS}`;
 
 const POLL = `poll {
     id question totalVoteCount viewerCanVote viewerHasVoted
@@ -297,7 +300,7 @@ const DECISION = `isAnswered answerChosenAt answerChosenBy { login }
   answer { id databaseId url body createdAt author { login avatarUrl ... on User { name } } }`;
 
 const TOPIC = `
-  id number title url body createdAt updatedAt closed locked viewerDidAuthor
+  id number title url body createdAt updatedAt closed locked viewerDidAuthor ${EDITABLE}
   repository { nameWithOwner }
   category { id }
   author { login avatarUrl ... on User { name } }
@@ -352,6 +355,23 @@ mutation CreateTopic($repo: ID!, $category: ID!, $title: String!, $body: String!
 export const ADD_TOPIC_MESSAGE = /* GraphQL */ `
 mutation AddTopicMessage($topic: ID!, $body: String!, $replyTo: ID) {
   addDiscussionComment(input: { discussionId: $topic, body: $body, replyToId: $replyTo }) {
+    comment { ${TOPIC_COMMENT} }
+  }
+}`;
+
+// A topic's title, the text that starts it, or both, changed. $input carries the topic's id
+// and only what changes: a field left out stays as it is on GitHub.
+export const UPDATE_TOPIC = /* GraphQL */ `
+mutation UpdateTopic($input: UpdateDiscussionInput!) {
+  updateDiscussion(input: $input) {
+    discussion { ${TOPIC} }
+  }
+}`;
+
+// A message or a reply of a topic with a new text.
+export const UPDATE_TOPIC_MESSAGE = /* GraphQL */ `
+mutation UpdateTopicMessage($id: ID!, $body: String!) {
+  updateDiscussionComment(input: { commentId: $id, body: $body }) {
     comment { ${TOPIC_COMMENT} }
   }
 }`;

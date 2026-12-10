@@ -1173,6 +1173,38 @@ select.wide {
   color: var(--muted);
   font-size: 13px;
 }
+.msg__edited {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+.msg__edit {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+}
+.msg__edit textarea,
+.msg__edit input {
+  width: 100%;
+}
+.msg__edit-title {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.msg__edit-title input {
+  font-size: 16px;
+  font-weight: 700;
+}
+.msg__edit .problem {
+  margin: 0;
+}
+.msg__edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .msg__who > a,
 .msg__who > time {
   margin-left: auto;
